@@ -10,9 +10,13 @@ game:
       thread-shift: 0
       erased-weight-to-written-outcome: true
     paradox-resolution-timer-seconds: 120
-    # False: an annihilated protected link still raises CHAIN_CONFLICT; Tapestry only keeps the chain from breaking.
-    tapestry-absorbs-chain-conflict: false
+    tapestry:
+      # CONFLICT_STANDS: an annihilated protected link still raises CHAIN_CONFLICT; Tapestry only keeps the chain
+      # from breaking. ABSORBS clears the link with no paradox; BLOCKS_ERASURE stops the Annihilate.
+      protection: CONFLICT_STANDS
     paradox:
       fate-contradiction: true
+      # False: an annihilated pending link clears at once instead of raising CHAIN_CONFLICT.
+      chain-conflict: true
   timers:
     paradox-resolution-sweep-interval: 1s
