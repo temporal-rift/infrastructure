@@ -3,12 +3,15 @@ package io.github.temporalrift.systemtest;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
@@ -150,21 +153,12 @@ class EraPlacementSystemIT {
         assertThat(standings.stream().map(entry -> uuid(entry, "playerId")).collect(Collectors.toSet()))
                 .as("era 1's standings name every seat")
                 .isEqualTo(playerIds);
-        long eligible = standings.stream()
-                .filter(entry -> entry.path("eraScore").asInt() >= 1)
-                .count();
-        int expectedAwards = AWARDS.stream()
-                .limit(Math.min(eligible, AWARDS.size()))
-                .mapToInt(award -> award * SIXTIETHS)
-                .sum();
+        var awardByPlayer = expectedAwards(standings);
         assertThat(standings.stream()
-                        .mapToInt(entry -> sixtieths(entry.path("eraAward")))
-                        .sum())
-                .as("era 1 hands out the awards of the places its %d eligible seats occupy", eligible)
-                .isEqualTo(expectedAwards);
-        var awardByPlayer = standings.stream()
-                .collect(
-                        Collectors.toMap(entry -> uuid(entry, "playerId"), entry -> sixtieths(entry.path("eraAward"))));
+                        .collect(Collectors.toMap(
+                                entry -> uuid(entry, "playerId"), entry -> sixtieths(entry.path("eraAward")))))
+                .as("era 1 gives each seat the award of its place, ties sharing, ineligible seats nothing")
+                .isEqualTo(awardByPlayer);
 
         // Awaited rather than read once: the state shows 0 match points until read-service applies era 1's standings.
         for (var player : players) {
@@ -227,9 +221,15 @@ class EraPlacementSystemIT {
             if (player.equals(eraser)) {
                 continue;
             }
-            var response = scenario.as(player).getPlayerState(gameId).assertStatus(200);
-            assertThat(response.body().path("eraNumber").asInt()).isEqualTo(eraNumber);
-            assertThat(response.rawBody())
+            // Round 3 of this era is the public marker that Round 2, and with it the blocked Annihilate, has been
+            // applied. Every caller's view is served from the same projection the Eraser's notice was read from.
+            var peerState = scenario.awaitPlayerStateBody(
+                    player,
+                    gameId,
+                    body -> body.path("eraNumber").asInt() == eraNumber
+                            && "ACTION_ROUND_3".equals(body.path("phase").asText()),
+                    player.name() + " reaches era " + eraNumber + " round 3");
+            assertThat(peerState.toString())
                     .as("%s's response never carries the Eraser's blocked notice", player.name())
                     .doesNotContain(BLOCKED);
         }
@@ -261,6 +261,27 @@ class EraPlacementSystemIT {
         var matchPoints = finalScores.stream()
                 .collect(Collectors.toMap(
                         score -> uuid(score, "playerId"), score -> sixtieths(score.path("matchPoints"))));
+        var history = scenario.awaitGameHistoryBody(
+                players.getFirst(),
+                gameId,
+                body -> IntStream.rangeClosed(1, MAX_ERAS)
+                        .allMatch(era -> standings(body, era).size() == players.size()),
+                "every era's standings in the game history");
+        var earned = new HashMap<UUID, Integer>();
+        for (var era = 1; era <= MAX_ERAS; era++) {
+            var standings = standings(history, era);
+            var expected = expectedAwards(standings);
+            var awarded = standings.stream()
+                    .collect(Collectors.toMap(
+                            entry -> uuid(entry, "playerId"), entry -> sixtieths(entry.path("eraAward"))));
+            assertThat(awarded)
+                    .as("era %d gives each seat the award of its place", era)
+                    .isEqualTo(expected);
+            expected.forEach((playerId, award) -> earned.merge(playerId, award, Integer::sum));
+        }
+        assertThat(matchPoints)
+                .as("each seat's final match points add up its era awards")
+                .isEqualTo(earned);
         var highest =
                 matchPoints.values().stream().mapToInt(Integer::intValue).max().orElseThrow();
         var winners = stream(result.path("winners"))
@@ -312,6 +333,42 @@ class EraPlacementSystemIT {
                     .as("the protected outcome keeps the probability the Thread gave it")
                     .containsExactly(CEILING);
         });
+    }
+
+    /**
+     * The award each seat should get from one era's scores, in sixtieths: seats that scored at least 1 rank by era
+     * score, tied seats share the mean of the awards of the places they occupy, a place past the awards is worth 0,
+     * and every other seat gets 0.
+     */
+    private static Map<UUID, Integer> expectedAwards(List<JsonNode> standings) {
+        var ranked = standings.stream()
+                .filter(entry -> entry.path("eraScore").asInt() >= 1)
+                .sorted(Comparator.comparingInt(
+                                (JsonNode entry) -> entry.path("eraScore").asInt())
+                        .reversed())
+                .toList();
+        var awards = new HashMap<UUID, Integer>();
+        standings.forEach(entry -> awards.put(uuid(entry, "playerId"), 0));
+        var place = 0;
+        while (place < ranked.size()) {
+            var eraScore = ranked.get(place).path("eraScore").asInt();
+            var tiedUntil = place;
+            while (tiedUntil < ranked.size()
+                    && ranked.get(tiedUntil).path("eraScore").asInt() == eraScore) {
+                tiedUntil++;
+            }
+            var placesTotal = 0;
+            for (var occupied = place; occupied < tiedUntil; occupied++) {
+                placesTotal += occupied < AWARDS.size() ? AWARDS.get(occupied) * SIXTIETHS : 0;
+            }
+            // Exact: at most five seats tie, and 60 divides by every count from 1 to 5.
+            var shared = placesTotal / (tiedUntil - place);
+            for (var tied = place; tied < tiedUntil; tied++) {
+                awards.put(uuid(ranked.get(tied), "playerId"), shared);
+            }
+            place = tiedUntil;
+        }
+        return awards;
     }
 
     private static List<JsonNode> standings(JsonNode history, int eraNumber) {
