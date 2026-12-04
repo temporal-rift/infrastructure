@@ -207,6 +207,137 @@
         </profile>
 
         <profile>
+            <!-- The e2e stack again, with compose.placement-e2e.yml adding the Config Server's e2e-placement
+                 profile: era placement, no normal victory and Tapestry blocking erasure. Those rules are
+                 deployment-wide, so the e2e profile's scenarios keep the served defaults on their own stack.
+                 Shares the temporal-rift-e2e project and its host ports, so run it after the e2e profile,
+                 never beside it. -->
+            <id>placement-e2e</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <version>${maven.exec.version}</version>
+                        <executions>
+                            <execution>
+                                <id>reset-placement-system-under-test</id>
+                                <phase>before:integration-test</phase>
+                                <goals>
+                                    <goal>exec</goal>
+                                </goals>
+                                <configuration>
+                                    <executable>docker</executable>
+                                    <workingDirectory>${project.basedir}</workingDirectory>
+                                    <arguments>
+                                        <argument>compose</argument>
+                                        <argument>-p</argument>
+                                        <argument>temporal-rift-e2e</argument>
+                                        <argument>-f</argument>
+                                        <argument>compose.yml</argument>
+                                        <argument>-f</argument>
+                                        <argument>src/test/resources/compose.e2e.yml</argument>
+                                        <argument>-f</argument>
+                                        <argument>src/test/resources/compose.placement-e2e.yml</argument>
+                                        <argument>down</argument>
+                                        <argument>-v</argument>
+                                        <argument>--remove-orphans</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>start-placement-system-under-test</id>
+                                <phase>before:integration-test</phase>
+                                <goals>
+                                    <goal>exec</goal>
+                                </goals>
+                                <configuration>
+                                    <executable>docker</executable>
+                                    <workingDirectory>${project.basedir}</workingDirectory>
+                                    <arguments>
+                                        <argument>compose</argument>
+                                        <argument>-p</argument>
+                                        <argument>temporal-rift-e2e</argument>
+                                        <argument>-f</argument>
+                                        <argument>compose.yml</argument>
+                                        <argument>-f</argument>
+                                        <argument>src/test/resources/compose.e2e.yml</argument>
+                                        <argument>-f</argument>
+                                        <argument>src/test/resources/compose.placement-e2e.yml</argument>
+                                        <argument>up</argument>
+                                        <argument>--build</argument>
+                                        <argument>--wait</argument>
+                                        <argument>--wait-timeout</argument>
+                                        <argument>420</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <!-- Declared before stop-placement-system-under-test for the same reason as the
+                                     e2e profile's capture-e2e-diagnostics. -->
+                                <id>capture-placement-e2e-diagnostics</id>
+                                <phase>after:integration-test</phase>
+                                <goals>
+                                    <goal>exec</goal>
+                                </goals>
+                                <configuration>
+                                    <executable>sh</executable>
+                                    <workingDirectory>${project.basedir}</workingDirectory>
+                                    <arguments>
+                                        <argument>src/test/resources/capture-e2e-diagnostics.sh</argument>
+                                        <argument>target/placement-e2e-diagnostics</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>stop-placement-system-under-test</id>
+                                <phase>after:integration-test</phase>
+                                <goals>
+                                    <goal>exec</goal>
+                                </goals>
+                                <configuration>
+                                    <executable>docker</executable>
+                                    <workingDirectory>${project.basedir}</workingDirectory>
+                                    <arguments>
+                                        <argument>compose</argument>
+                                        <argument>-p</argument>
+                                        <argument>temporal-rift-e2e</argument>
+                                        <argument>-f</argument>
+                                        <argument>compose.yml</argument>
+                                        <argument>-f</argument>
+                                        <argument>src/test/resources/compose.e2e.yml</argument>
+                                        <argument>-f</argument>
+                                        <argument>src/test/resources/compose.placement-e2e.yml</argument>
+                                        <argument>down</argument>
+                                        <argument>-v</argument>
+                                        <argument>--remove-orphans</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-failsafe-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <goals>
+                                    <goal>integration-test</goal>
+                                    <goal>verify</goal>
+                                </goals>
+                                <configuration>
+                                    <includes>
+                                        <include>**/EraPlacementSystemIT.java</include>
+                                    </includes>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
+        <profile>
             <!-- Proves infrastructure#38's authenticated, least-privilege-authorized Kafka topology.
                  Boots a wholly separate, standalone stack (compose.secure.yml, project name
                  temporal-rift-secure) with its own broker and ports, never compose.yml or

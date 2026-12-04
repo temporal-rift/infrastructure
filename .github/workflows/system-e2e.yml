@@ -67,7 +67,8 @@ jobs:
     # Compose invocation below reads the token from here.
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    timeout-minutes: 45
+    # Two stacks run in turn: the default rules, then the era-placement rules.
+    timeout-minutes: 75
 
     steps:
       # service and ref must be given together -- either alone silently falls through to 'main' for
@@ -221,6 +222,15 @@ jobs:
         working-directory: infrastructure
         run: mvn --batch-mode verify -Pe2e
 
+      # Era placement and Tapestry blocking erasure are deployment-wide rules, so their scenario boots the same
+      # Compose project again with the e2e-placement Config Server profile. It runs even when the step above
+      # failed, so one run reports both verdicts.
+      - name: Run era-placement system E2E
+        id: placement
+        if: ${{ !cancelled() }}
+        working-directory: infrastructure
+        run: mvn --batch-mode verify -Pplacement-e2e
+
       # For a test failure, Failsafe's verify goal (which actually fails the build) runs at the
       # `verify` phase, after after:integration-test's capture-e2e-diagnostics has already written
       # target/e2e-diagnostics — so this step normally just collects that output.
@@ -234,17 +244,27 @@ jobs:
       - name: Collect diagnostics
         if: failure()
         working-directory: infrastructure
+        env:
+          PLACEMENT_OUTCOME: ${{ steps.placement.outcome }}
         run: |
           mkdir -p ../e2e-diagnostics
-          if [ ! -f target/e2e-diagnostics/compose-ps.txt ]; then
-            echo "target/e2e-diagnostics/compose-ps.txt missing — Maven's capture execution did not run (before:integration-test failure). Falling back to direct capture."
-            sh src/test/resources/capture-e2e-diagnostics.sh || true
+          # Both runs share one Compose project, so only the last run's stack is still up for a fallback capture:
+          # the placement run's when it ran, otherwise the system run's.
+          if [ "$PLACEMENT_OUTCOME" = skipped ]; then
+            live_dir=target/e2e-diagnostics
+          else
+            live_dir=target/placement-e2e-diagnostics
           fi
-          if [ ! -f target/e2e-diagnostics/compose-ps.txt ]; then
+          if [ ! -f "$live_dir/compose-ps.txt" ]; then
+            echo "$live_dir/compose-ps.txt missing — Maven's capture execution did not run (before:integration-test failure). Falling back to direct capture."
+            sh src/test/resources/capture-e2e-diagnostics.sh "$live_dir" || true
+          fi
+          if [ ! -f "$live_dir/compose-ps.txt" ]; then
             echo "::error::Unable to capture diagnostics — compose-ps.txt still missing after fallback capture"
             exit 1
           fi
           cp -r target/e2e-diagnostics/. ../e2e-diagnostics/ 2>/dev/null || true
+          cp -r target/placement-e2e-diagnostics ../e2e-diagnostics/placement 2>/dev/null || true
           cp -r target/failsafe-reports ../e2e-diagnostics/failsafe-reports 2>/dev/null || true
           cp -r target/surefire-reports ../e2e-diagnostics/surefire-reports 2>/dev/null || true
 

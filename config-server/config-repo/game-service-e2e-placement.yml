@@ -1,0 +1,13 @@
+# Era-placement system scenario only, layered over the e2e profile: the game ranks seats by era match points and
+# plays every era, with no score or objective ending in between.
+game:
+  rules:
+    # Longer than the e2e profile's 8 seconds: the scenario reads each round's outcome before the round closes.
+    action-round-timer-seconds:
+      3: 20
+      4: 20
+      5: 20
+    standings:
+      format: ERA_PLACEMENT
+    victory:
+      normal-victory: false

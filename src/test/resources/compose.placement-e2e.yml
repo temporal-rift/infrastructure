@@ -1,0 +1,15 @@
+# Layered over compose.yml and compose.e2e.yml for the placement-e2e Maven profile only. Adds the Config Server's
+# e2e-placement profile to every service, so the stack serves era placement, no normal victory and Tapestry
+# blocking erasure. The e2e profile's stack keeps the served defaults.
+services:
+  game-service:
+    environment:
+      SPRING_PROFILES_ACTIVE: docker,e2e,e2e-placement
+
+  read-service:
+    environment:
+      SPRING_PROFILES_ACTIVE: e2e,e2e-placement
+
+  timeline-service:
+    environment:
+      SPRING_PROFILES_ACTIVE: e2e,e2e-placement

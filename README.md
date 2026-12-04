@@ -262,13 +262,22 @@ If Maven or the machine is interrupted before after:integration-test, recover wi
 docker compose -p temporal-rift-e2e -f compose.yml -f src/test/resources/compose.e2e.yml down -v --remove-orphans
 ```
 
+Era placement, play without normal victory, and Tapestry blocking erasure are deployment-wide rules, so their scenario
+runs on its own stack: the same Compose project with `src/test/resources/compose.placement-e2e.yml` adding the Config
+Server's `e2e-placement` profile. It uses the same project name and host ports, so run it after `-Pe2e`, never
+beside it:
+
+```bash
+mvn verify -Pplacement-e2e
+```
+
 The OIDC private key under `src/test/resources/oidc/` is deliberately checked-in test material. It signs only the
 short-lived tokens accepted by the isolated `e2e-auth` container and must never be used by a deployed environment.
 
 ### Continuous enforcement
 
-`.github/workflows/system-e2e.yml` runs the same `mvn verify -Pe2e` command in CI. It checks out
-`infrastructure`, `game-service`, `timeline-service` and `read-service` as sibling directories — the layout Compose's
+`.github/workflows/system-e2e.yml` runs the same `mvn verify -Pe2e` command in CI, then `mvn verify -Pplacement-e2e`.
+It checks out `infrastructure`, `game-service`, `timeline-service` and `read-service` as sibling directories — the layout Compose's
 `../<service>` build contexts require — so CI builds the services exactly as they are in version control.
 
 End-to-end suites do not run on pull requests or pushes. A per-PR run can only test one change against the other
