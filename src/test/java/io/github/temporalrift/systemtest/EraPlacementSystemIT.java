@@ -269,7 +269,7 @@ class EraPlacementSystemIT {
         assertThat(winners).as("the game names its winners").isNotEmpty();
         assertThat(winners)
                 .as("every winner holds the highest match points")
-                .allSatisfy(winner -> assertThat(matchPoints.get(winner)).isEqualTo(highest));
+                .allSatisfy(winner -> assertThat(matchPoints).containsEntry(winner, highest));
     }
 
     // Timeline's own facts: the Annihilate erased nothing, and the protected outcome kept the ceiling the Thread gave
