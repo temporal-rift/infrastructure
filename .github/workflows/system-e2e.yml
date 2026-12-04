@@ -67,7 +67,8 @@ jobs:
     # Compose invocation below reads the token from here.
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    timeout-minutes: 45
+    # Two stacks run in turn: the default rules, then the era-placement rules.
+    timeout-minutes: 75
 
     steps:
       # service and ref must be given together -- either alone silently falls through to 'main' for
@@ -218,8 +219,29 @@ jobs:
           echo $! > monitor.pid
 
       - name: Run system E2E
+        id: system
         working-directory: infrastructure
         run: mvn --batch-mode verify -Pe2e
+
+      # A failure before integration-test leaves the default stack up but uncaptured. The placement run below
+      # resets the same Compose project first, so capture that stack here while it still exists.
+      - name: Capture system E2E startup diagnostics
+        if: ${{ failure() && steps.system.outcome == 'failure' }}
+        working-directory: infrastructure
+        run: |
+          if [ ! -f target/e2e-diagnostics/compose-ps.txt ]; then
+            echo "target/e2e-diagnostics/compose-ps.txt missing — Maven's capture execution did not run (before:integration-test failure). Falling back to direct capture."
+            sh src/test/resources/capture-e2e-diagnostics.sh || true
+          fi
+
+      # Era placement and Tapestry blocking erasure are deployment-wide rules, so their scenario boots the same
+      # Compose project again with the e2e-placement Config Server profile. It runs even when the step above
+      # failed, so one run reports both verdicts.
+      - name: Run era-placement system E2E
+        id: placement
+        if: ${{ !cancelled() }}
+        working-directory: infrastructure
+        run: mvn --batch-mode verify -Pplacement-e2e
 
       # For a test failure, Failsafe's verify goal (which actually fails the build) runs at the
       # `verify` phase, after after:integration-test's capture-e2e-diagnostics has already written
@@ -234,17 +256,33 @@ jobs:
       - name: Collect diagnostics
         if: failure()
         working-directory: infrastructure
+        env:
+          PLACEMENT_OUTCOME: ${{ steps.placement.outcome }}
+          # Each failed run's diagnostics directory, every one of which must hold a capture.
+          FAILED_DIRS: >-
+            ${{ steps.system.outcome == 'failure' && 'target/e2e-diagnostics' || '' }}
+            ${{ steps.placement.outcome == 'failure' && 'target/placement-e2e-diagnostics' || '' }}
         run: |
           mkdir -p ../e2e-diagnostics
-          if [ ! -f target/e2e-diagnostics/compose-ps.txt ]; then
-            echo "target/e2e-diagnostics/compose-ps.txt missing — Maven's capture execution did not run (before:integration-test failure). Falling back to direct capture."
-            sh src/test/resources/capture-e2e-diagnostics.sh || true
+          # The default run's stack was captured before the placement run replaced it. Only the stack still up
+          # can be captured here: the placement run's when it ran, otherwise the default run's.
+          if [ "$PLACEMENT_OUTCOME" = skipped ]; then
+            live_dir=target/e2e-diagnostics
+          else
+            live_dir=target/placement-e2e-diagnostics
           fi
-          if [ ! -f target/e2e-diagnostics/compose-ps.txt ]; then
-            echo "::error::Unable to capture diagnostics — compose-ps.txt still missing after fallback capture"
-            exit 1
+          if [ ! -f "$live_dir/compose-ps.txt" ]; then
+            echo "$live_dir/compose-ps.txt missing — Maven's capture execution did not run (before:integration-test failure). Falling back to direct capture."
+            sh src/test/resources/capture-e2e-diagnostics.sh "$live_dir" || true
           fi
+          for failed_dir in $FAILED_DIRS; do
+            if [ ! -f "$failed_dir/compose-ps.txt" ]; then
+              echo "::error::Unable to capture diagnostics — $failed_dir/compose-ps.txt still missing after fallback capture"
+              exit 1
+            fi
+          done
           cp -r target/e2e-diagnostics/. ../e2e-diagnostics/ 2>/dev/null || true
+          cp -r target/placement-e2e-diagnostics ../e2e-diagnostics/placement 2>/dev/null || true
           cp -r target/failsafe-reports ../e2e-diagnostics/failsafe-reports 2>/dev/null || true
           cp -r target/surefire-reports ../e2e-diagnostics/surefire-reports 2>/dev/null || true
 

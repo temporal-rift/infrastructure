@@ -4,9 +4,12 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.Set;
 import java.util.UUID;
 
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -94,7 +97,15 @@ final class KafkaEventProbe implements AutoCloseable {
      * every other record it polls past is discarded. The caller must only call it once the game's eras have resolved.
      */
     List<JsonNode> drainOutcomesApplied(UUID gameId, Duration quiet, Duration timeout) {
-        var outcomes = new ArrayList<JsonNode>();
+        return drainFacts(gameId, Set.of("OutcomeApplied"), quiet, timeout).getOrDefault("OutcomeApplied", List.of());
+    }
+
+    /**
+     * Reads every real fact of the given {@code eventTypes} one game published, grouped by event type in publication
+     * order. Same contract as {@link #drainOutcomesApplied}: a dedicated probe, called once the facts are published.
+     */
+    Map<String, List<JsonNode>> drainFacts(UUID gameId, Set<String> eventTypes, Duration quiet, Duration timeout) {
+        var facts = new HashMap<String, List<JsonNode>>();
         var deadline = Instant.now().plus(timeout);
         var lastActivity = Instant.now();
         while (Instant.now().isBefore(deadline) && Instant.now().isBefore(lastActivity.plus(quiet))) {
@@ -105,13 +116,16 @@ final class KafkaEventProbe implements AutoCloseable {
                 lastActivity = Instant.now();
             }
             for (var consumerRecord : polled) {
-                if ("OutcomeApplied".equals(header(consumerRecord.headers(), "eventType"))
+                var eventType = header(consumerRecord.headers(), "eventType");
+                if (eventType != null
+                        && eventTypes.contains(eventType)
                         && gameId.toString().equals(header(consumerRecord.headers(), "gameId"))) {
-                    outcomes.add(objectMapper.readTree(consumerRecord.value()));
+                    facts.computeIfAbsent(eventType, _ -> new ArrayList<>())
+                            .add(objectMapper.readTree(consumerRecord.value()));
                 }
             }
         }
-        return outcomes;
+        return facts;
     }
 
     /** Extracts one (event, outcome)'s band from a publication returned by {@link #awaitBandPublication}. */

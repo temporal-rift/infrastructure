@@ -81,9 +81,12 @@ class TemporalRiftSystemIT {
     // no live equivalent to read instead, so it stays a hardcoded fact here, unlike round-eligibility (which
     // isPlayableThisRound already exposes live per-card). Only Weavers and Activists own no once-per-era-
     // budgeted special — with three distinct factions drawn from five for a three-player game, at least one
-    // player is always assigned one of these three factions.
+    // player is always assigned one of these three factions. The scenario plays the special in Round 1, so the
+    // Erasers' entry is Corrupt: their Annihilate is rejected before the served annihilate-earliest-round (2).
     private static final Map<String, String> BUDGETED_SPECIAL_BY_FACTION =
-            Map.of("ERASERS", "ANNIHILATE", "PROPHETS", "SEAL", "REVISIONISTS", "MIMIC");
+            Map.of("ERASERS", "CORRUPT", "PROPHETS", "SEAL", "REVISIONISTS", "MIMIC");
+    // Corrupt names an opponent; every other budgeted special names an event outcome.
+    private static final String CORRUPT = "CORRUPT";
 
     // Matches the Config Server E2E profile's game.rules.max-eras: enough eras to reach a terminal state
     // (win, collapse, or stabilization) without playing out all five production eras of real combat.
@@ -245,7 +248,7 @@ class TemporalRiftSystemIT {
                 .isTrue();
 
         verifyScoresAndLaterEraProjection(gameId, host, players, eraOneStates);
-        verifySpecialBudgetResetsInEraTwo(gameId, budgetedPlayer, budgetedSpecial);
+        verifySpecialBudgetResetsInEraTwo(gameId, budgetedPlayer, players, budgetedSpecial);
     }
 
     // One game, one scenario, split into ordered steps: each step below is a distinct logical concept but
@@ -312,7 +315,7 @@ class TemporalRiftSystemIT {
             allPlayers = List.of(mainScanner, victim, nullifyingPlayer, bystander);
 
             var mainScanCard = scanCard(setup.mainScannerState());
-            targetCount = targetCountForGrade(mainScanCard.grade());
+            targetCount = scanTargetCount(mainScanCard, setup.mainScannerState());
             targetEvents = setup.mainScannerState().activeEvents().stream()
                     .limit(targetCount)
                     .toList();
@@ -327,7 +330,7 @@ class TemporalRiftSystemIT {
             var victimStateRoundOne = awaitPlayerAtRound(victim, gameId, 1);
             var victimScanCard = scanCard(victimStateRoundOne);
             var victimTargetEventIds = victimStateRoundOne.activeEvents().stream()
-                    .limit(targetCountForGrade(victimScanCard.grade()))
+                    .limit(scanTargetCount(victimScanCard, victimStateRoundOne))
                     .map(ActiveEvent::eventId)
                     .toList();
             scenario.as(victim)
@@ -577,7 +580,7 @@ class TemporalRiftSystemIT {
             var eraTwoScannerState = awaitPlayerAtEraRound(mainScanner, gameId, 2, 1);
             var eraTwoScanCard = scanCard(eraTwoScannerState);
             eraTwoTargetEventIds = eraTwoScannerState.activeEvents().stream()
-                    .limit(targetCountForGrade(eraTwoScanCard.grade()))
+                    .limit(scanTargetCount(eraTwoScanCard, eraTwoScannerState))
                     .map(ActiveEvent::eventId)
                     .toList();
             scenario.as(mainScanner)
@@ -708,6 +711,12 @@ class TemporalRiftSystemIT {
                 .filter(card -> "NULLIFY".equals(card.cardType()))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("Player has no NULLIFY card: " + state));
+    }
+
+    // A grade III Scan must name the era's complete event set, which holds one event per seat plus any event a
+    // cascade or Stall carried forward, so its count comes from the active events rather than from the grade.
+    private static int scanTargetCount(Card scan, PlayerState state) {
+        return "III".equals(scan.grade()) ? state.activeEvents().size() : targetCountForGrade(scan.grade());
     }
 
     private static int targetCountForGrade(String grade) {
@@ -1260,7 +1269,7 @@ class TemporalRiftSystemIT {
 
         if (MULTI_TARGET_CARD_TYPES.contains(card.cardType())) {
             var targetEventIds = state.activeEvents().stream()
-                    .limit(targetCountForGrade(card.grade()))
+                    .limit(scanTargetCount(card, state))
                     .map(ActiveEvent::eventId)
                     .toList();
             scenario.as(player)
@@ -1329,9 +1338,14 @@ class TemporalRiftSystemIT {
         for (var player : players) {
             var state = states.get(player);
             if (player.equals(budgetedPlayer)) {
-                var targetEvent = state.activeEvents().getFirst();
-                scenario.as(player)
-                        .playSpecial(gameId, 1, 1, budgetedSpecial, targetEvent.eventId(), targetOutcome(targetEvent))
+                playBudgetedSpecial(
+                                player,
+                                players,
+                                gameId,
+                                1,
+                                1,
+                                budgetedSpecial,
+                                state.activeEvents().getFirst())
                         .assertStatus(202);
             } else {
                 submitEligibleAction(
@@ -1420,8 +1434,7 @@ class TemporalRiftSystemIT {
 
         // Once-per-era budget: the budget check runs before ActionRound's own duplicate check, so reusing
         // the special after already submitting a card this round still fails with the budget's own code.
-        var reuse = scenario.as(budgetedPlayer)
-                .playSpecial(gameId, 1, 2, budgetedSpecial, budgetedEvent.eventId(), targetOutcome(budgetedEvent));
+        var reuse = playBudgetedSpecial(budgetedPlayer, players, gameId, 1, 2, budgetedSpecial, budgetedEvent);
         reuse.assertStatus(409);
         assertThat(reuse.body().path("code").asText()).isEqualTo("409-10");
 
@@ -1688,16 +1701,43 @@ class TemporalRiftSystemIT {
         }
     }
 
-    private void verifySpecialBudgetResetsInEraTwo(UUID gameId, Actor player, String special) {
+    private void verifySpecialBudgetResetsInEraTwo(UUID gameId, Actor player, List<Actor> players, String special) {
         var state = scenario.awaitPlayerState(
                 player,
                 gameId,
                 candidate -> candidate.eraNumber() == 2 && "ACTION_ROUND_1".equals(candidate.phase()),
                 player.name() + " reaches era two round one");
-        var targetEvent = state.activeEvents().getFirst();
-        scenario.as(player)
-                .playSpecial(gameId, 2, 1, special, targetEvent.eventId(), targetOutcome(targetEvent))
+        playBudgetedSpecial(
+                        player,
+                        players,
+                        gameId,
+                        2,
+                        1,
+                        special,
+                        state.activeEvents().getFirst())
                 .assertStatus(202);
+    }
+
+    // Corrupt targets an opponent; the other budgeted specials target the event's first outcome.
+    private JsonHttpClient.Response playBudgetedSpecial(
+            Actor player,
+            List<Actor> players,
+            UUID gameId,
+            int eraNumber,
+            int roundNumber,
+            String special,
+            ActiveEvent targetEvent) {
+        if (CORRUPT.equals(special)) {
+            var opponent = players.stream()
+                    .filter(other -> !other.equals(player))
+                    .findFirst()
+                    .orElseThrow();
+            return scenario.as(player)
+                    .playSpecialTargetingPlayer(gameId, eraNumber, roundNumber, special, opponent.playerId());
+        }
+        return scenario.as(player)
+                .playSpecial(
+                        gameId, eraNumber, roundNumber, special, targetEvent.eventId(), targetOutcome(targetEvent));
     }
 
     private UUID startGameWithThreePlayers(Actor host, Actor playerTwo, Actor playerThree) {

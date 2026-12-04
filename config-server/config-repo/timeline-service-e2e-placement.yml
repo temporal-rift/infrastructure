@@ -1,0 +1,9 @@
+# Era-placement system scenario only, layered over the e2e profile. Armed Tapestry stops an Annihilate of the
+# chain's pending outcome. A Thread shift of 100 raises the threaded outcome to the scenario's ceiling of 100, so
+# the link it opens always confirms.
+game:
+  rules:
+    tapestry:
+      protection: BLOCKS_ERASURE
+    probability:
+      thread-shift: 100

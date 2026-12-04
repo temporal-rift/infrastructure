@@ -1,0 +1,8 @@
+# Era-placement system scenario only, layered over the e2e profile. Three eras let the Weaver confirm two links
+# before Tapestry needs a chain of two. A ceiling of 100 lets one Thread make its outcome certain, so the scenario
+# confirms links without depending on the draw.
+game:
+  rules:
+    max-eras: 3
+    probability:
+      ceiling: 100

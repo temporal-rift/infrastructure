@@ -52,6 +52,11 @@ game:
       final-era-objective-discount: 0
       # On: the highest total among simultaneous qualifiers wins alone; tied special endings go to objective progress.
       score-tiebreak: true
+    standings:
+      # TOTAL ranks seats by total score. ERA_PLACEMENT places every era instead: eligible seats earn the awards
+      # below, best place first, and the game ranks by the match points they add up to.
+      format: TOTAL
+      awards: [2, 1]
     seal-max-uses-per-game: 2
     reconnect-grace-period-seconds: 30
     action-round-timer-seconds:
@@ -91,6 +96,10 @@ game:
       annihilation-requires-consequence: true
       # On: a declaration or Rewrite whose outcome was annihilated that era is void, neither a win nor a miss.
       erased-outcome-voids-bets: true
+      # Off: a Mimic scores its share of a win whether or not it copied a transfer to the winning outcome.
+      mimic-requires-copied-transfer: false
+      # No exclusive-credit-groups are served, so every reason a seat earns in an era is credited. A group would
+      # list two to eight reasons of one faction, of which a seat is credited only the first it earns per era.
       score-deltas:
         ANNIHILATED_OUTCOME: 3
         CORRUPTED_OPPONENT_CARD: 2
@@ -117,3 +126,8 @@ game:
         PARADOX_DETONATED: -1
         # Reserve dial, off: a negative value charges a leading erasure that changed no winner.
         ANNIHILATION_WASTED: 0
+        # Reserve dials, off: a positive value pays a bet that an erasure voided, once per seat and era.
+        DECLARED_OUTCOME_VOIDED: 0
+        SECRET_OUTCOME_VOIDED: 0
+        WRITTEN_OUTCOME_VOIDED: 0
+        CHAIN_LINK_VOIDED: 0

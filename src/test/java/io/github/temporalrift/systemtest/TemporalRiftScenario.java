@@ -47,6 +47,27 @@ final class TemporalRiftScenario {
                 description);
     }
 
+    // The whole response, for fields the PlayerState record does not parse and for checks on what it must not hold.
+    JsonNode awaitPlayerStateBody(Actor actor, UUID gameId, Predicate<JsonNode> expected, String description) {
+        return eventually(
+                () -> {
+                    var response = as(actor).getPlayerState(gameId);
+                    return response.status() == 200 ? Optional.of(response.body()) : Optional.empty();
+                },
+                expected,
+                description);
+    }
+
+    JsonNode awaitGameHistoryBody(Actor actor, UUID gameId, Predicate<JsonNode> expected, String description) {
+        return eventually(
+                () -> {
+                    var response = as(actor).getGameHistory(gameId);
+                    return response.status() == 200 ? Optional.of(response.body()) : Optional.empty();
+                },
+                expected,
+                description);
+    }
+
     ScoreBoard awaitScores(Actor actor, UUID gameId, Predicate<ScoreBoard> expected) {
         return awaitScores(actor, gameId, expected, "score publication");
     }
@@ -221,6 +242,15 @@ final class TemporalRiftScenario {
             body.put("specialAction", specialAction);
             body.put("targetEventId", targetEventId);
             body.put("targetOutcomeId", targetOutcomeId);
+            return http.post(gameUri(roundPath(gameId, eraNumber, roundNumber) + "/actions"), actor, body);
+        }
+
+        // TAPESTRY and OBSCURE name no target at all.
+        JsonHttpClient.Response playUntargetedSpecial(
+                UUID gameId, int eraNumber, int roundNumber, String specialAction) {
+            var body = new LinkedHashMap<String, Object>();
+            body.put("actionType", "SPECIAL");
+            body.put("specialAction", specialAction);
             return http.post(gameUri(roundPath(gameId, eraNumber, roundNumber) + "/actions"), actor, body);
         }
 
