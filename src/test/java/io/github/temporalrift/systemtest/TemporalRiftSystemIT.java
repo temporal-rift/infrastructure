@@ -312,7 +312,7 @@ class TemporalRiftSystemIT {
             allPlayers = List.of(mainScanner, victim, nullifyingPlayer, bystander);
 
             var mainScanCard = scanCard(setup.mainScannerState());
-            targetCount = targetCountForGrade(mainScanCard.grade());
+            targetCount = scanTargetCount(mainScanCard, setup.mainScannerState());
             targetEvents = setup.mainScannerState().activeEvents().stream()
                     .limit(targetCount)
                     .toList();
@@ -327,7 +327,7 @@ class TemporalRiftSystemIT {
             var victimStateRoundOne = awaitPlayerAtRound(victim, gameId, 1);
             var victimScanCard = scanCard(victimStateRoundOne);
             var victimTargetEventIds = victimStateRoundOne.activeEvents().stream()
-                    .limit(targetCountForGrade(victimScanCard.grade()))
+                    .limit(scanTargetCount(victimScanCard, victimStateRoundOne))
                     .map(ActiveEvent::eventId)
                     .toList();
             scenario.as(victim)
@@ -577,7 +577,7 @@ class TemporalRiftSystemIT {
             var eraTwoScannerState = awaitPlayerAtEraRound(mainScanner, gameId, 2, 1);
             var eraTwoScanCard = scanCard(eraTwoScannerState);
             eraTwoTargetEventIds = eraTwoScannerState.activeEvents().stream()
-                    .limit(targetCountForGrade(eraTwoScanCard.grade()))
+                    .limit(scanTargetCount(eraTwoScanCard, eraTwoScannerState))
                     .map(ActiveEvent::eventId)
                     .toList();
             scenario.as(mainScanner)
@@ -708,6 +708,12 @@ class TemporalRiftSystemIT {
                 .filter(card -> "NULLIFY".equals(card.cardType()))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("Player has no NULLIFY card: " + state));
+    }
+
+    // A grade III Scan must name the era's complete event set, which holds one event per seat plus any event a
+    // cascade or Stall carried forward, so its count comes from the active events rather than from the grade.
+    private static int scanTargetCount(Card scan, PlayerState state) {
+        return "III".equals(scan.grade()) ? state.activeEvents().size() : targetCountForGrade(scan.grade());
     }
 
     private static int targetCountForGrade(String grade) {
@@ -1260,7 +1266,7 @@ class TemporalRiftSystemIT {
 
         if (MULTI_TARGET_CARD_TYPES.contains(card.cardType())) {
             var targetEventIds = state.activeEvents().stream()
-                    .limit(targetCountForGrade(card.grade()))
+                    .limit(scanTargetCount(card, state))
                     .map(ActiveEvent::eventId)
                     .toList();
             scenario.as(player)
