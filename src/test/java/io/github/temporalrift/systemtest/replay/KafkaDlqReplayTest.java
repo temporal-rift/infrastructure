@@ -31,22 +31,36 @@ class KafkaDlqReplayTest {
 
     @Test
     void mainWithCompleteArgumentsReplaysNothingWhenTheDeadLetterTopicIsEmpty() throws Exception {
+        replayEmptyDeadLetterTopic("game.events");
+    }
+
+    @Test
+    void mainAcceptsRestrictedRoundResolutionSource() throws Exception {
+        replayEmptyDeadLetterTopic("game.round-resolution");
+    }
+
+    private void replayEmptyDeadLetterTopic(String source) throws Exception {
         var config = temp.resolve("command.properties");
         Files.writeString(config, "security.protocol=PLAINTEXT\n");
-        var deadLetter = new TopicPartition("game.events.dlq", 0);
-        var partitions = List.of(new PartitionInfo("game.events.dlq", 0, null, new Node[0], new Node[0]));
+        var deadLetterTopic = source + ".dlq";
+        var deadLetter = new TopicPartition(deadLetterTopic, 0);
+        var partitions = List.of(new PartitionInfo(deadLetterTopic, 0, null, new Node[0], new Node[0]));
 
         try (var consumers = mockConstruction(KafkaConsumer.class, (mock, context) -> {
-                    when(mock.partitionsFor("game.events.dlq")).thenReturn(partitions);
+                    when(mock.partitionsFor(deadLetterTopic)).thenReturn(partitions);
                     when(mock.endOffsets(any())).thenReturn(Map.of(deadLetter, 0L));
                     when(mock.position(deadLetter)).thenReturn(0L);
                 });
                 var producers = mockConstruction(KafkaProducer.class)) {
             KafkaDlqReplay.main(new String[] {
-                "--bootstrap-server", "broker:9092",
-                "--source-topic", "game.events",
-                "--game-id", "game-1",
-                "--command-config", config.toString()
+                "--bootstrap-server",
+                "broker:9092",
+                "--source-topic",
+                source,
+                "--game-id",
+                "game-1",
+                "--command-config",
+                config.toString()
             });
 
             var consumer = consumers.constructed().get(0);

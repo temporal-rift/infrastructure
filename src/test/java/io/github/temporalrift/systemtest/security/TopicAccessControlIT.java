@@ -99,7 +99,7 @@ class TopicAccessControlIT {
             consumer.subscribe(List.of(topic));
             var seen = new ArrayList<String>();
             await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
-                consumer.poll(Duration.ofMillis(500)).forEach(record -> seen.add(record.value()));
+                consumer.poll(Duration.ofMillis(500)).forEach(received -> seen.add(received.value()));
                 assertThat(seen).contains(message);
             });
         }
@@ -108,8 +108,8 @@ class TopicAccessControlIT {
         projectionProperties.put(ConsumerConfig.GROUP_ID_CONFIG, "read-service.round-resolution-it");
         try (var consumer = consumerFor(projectionProperties)) {
             consumer.subscribe(List.of(topic));
-            assertThatThrownBy(() -> consumer.poll(Duration.ofSeconds(10)))
-                    .isInstanceOf(TopicAuthorizationException.class);
+            var pollTimeout = Duration.ofSeconds(10);
+            assertThatThrownBy(() -> consumer.poll(pollTimeout)).isInstanceOf(TopicAuthorizationException.class);
         }
     }
 
