@@ -50,6 +50,8 @@ README. Its dev server routes API paths to the owning service the same way the p
 | Topic | Channel class | Purpose |
 |---|---|---|
 | `game.events` | Domain events | Carries events produced by game-service for timeline-service and read-service. |
+| `game.round-resolution` | Restricted domain events | Carries complete frozen rounds from game-service to timeline-service only. |
+| `game.round-resolution.dlq` | Restricted dead-letter | Holds frozen round inputs that timeline-service could not process. |
 | `timeline.events` | Domain events | Carries resolved timeline events for game-service and read-service. |
 | `game.commands` | Commands | Carries commands for game-service. |
 | `game.events.dlq` | Dead-letter | Holds game event records that timeline-service could not process after retries. |
@@ -58,7 +60,7 @@ README. Its dev server routes API paths to the owning service the same way the p
 <!-- kafka-topology:end -->
 
 `compose.yml`'s topic-provisioning step (`scripts/provision-kafka-topics.sh`) pins an explicit `retention.ms` on
-every topic instead of leaving it at the broker default, matching its class: `game.events` and `timeline.events`
+every topic instead of leaving it at the broker default, matching its class: `game.events`, `game.round-resolution` and `timeline.events`
 (domain replay window, 7 days), `game.commands` (transient commands, 1 day), and each source-specific dead-letter
 topic (30 days — long enough to investigate a parked poison message). The script re-applies retention on every run, so a
 topic that already exists with a different value is reconciled rather than left as-is. CI validates this table against
@@ -90,8 +92,8 @@ An erasure request for a player must be followed through every carrier of player
 
 | Carrier | How the player's data is removed |
 |---|---|
-| `game.events`, `timeline.events`, `game.commands` | Self-expiring: no action needed once the topic's retention window (see above) elapses. There is no compaction or manual tombstoning of these topics — a request that cannot wait out the retention window is not satisfiable by these topics alone. |
-| `game.events.dlq`, `timeline.events.dlq`, `game.commands.dlq` | Same as above, on their own 30-day window. |
+| `game.events`, `game.round-resolution`, `timeline.events`, `game.commands` | Self-expiring: no action needed once the topic's retention window (see above) elapses. There is no compaction or manual tombstoning of these topics — a request that cannot wait out the retention window is not satisfiable by these topics alone. |
+| `game.events.dlq`, `timeline.events.dlq`, `game.commands.dlq`, `game.round-resolution.dlq` | Same as above, on their own 30-day window. |
 | `game-service`'s database | Durable — does not expire on its own. Delete the player's rows from every table that references their player id (lobby membership, hand/selection state, action history, score records) via that service's own migrations/tooling; do not rely on retention. |
 | `timeline-service`'s database | Durable. Its event-sourced store retains `FutureEvent` history; delete or redact rows referencing the player's id the same way. |
 | `read-service`'s database | Durable. Delete the player's projection rows (game state, game history, player-game-state) the same way. |

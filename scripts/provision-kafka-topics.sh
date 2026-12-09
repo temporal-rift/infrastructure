@@ -19,6 +19,8 @@ fi
 # kafka-topology:start
 declare -A retention_ms=(
   [game.events]=604800000
+  [game.round-resolution]=604800000
+  [game.round-resolution.dlq]=2592000000
   [timeline.events]=604800000
   [game.commands]=86400000
   [game.events.dlq]=2592000000
