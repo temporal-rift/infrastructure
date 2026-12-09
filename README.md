@@ -66,6 +66,11 @@ topic (30 days — long enough to investigate a parked poison message). The scri
 topic that already exists with a different value is reconciled rather than left as-is. CI validates this table against
 the provisioner in both directions, so adding or removing a topic requires updating both declarations.
 
+Replay parked records after the destination consumer has recovered. The replay starts a fresh source-topic
+retention window and preserves the event's `occurredAt` header. The command confirms Kafka accepted the records.
+Verify that the destination consumer processed them before the window elapses. If it did not, replay again once it
+recovers, while the original records are still available in the dead-letter topic.
+
 Local development stays plaintext with no broker authentication or authorization by design — that friction has no
 place in an inner dev loop. `compose.secure.yml` is a wholly separate, standalone Compose stack (own broker, own
 ports, own project name `temporal-rift-secure`) that demonstrates the authenticated, least-privilege topology

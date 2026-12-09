@@ -10,16 +10,23 @@ import static org.mockito.Mockito.when;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Properties;
+import java.util.concurrent.CompletableFuture;
 
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.Node;
 import org.apache.kafka.common.PartitionInfo;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.header.internals.RecordHeaders;
+import org.apache.kafka.common.record.TimestampType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -37,6 +44,61 @@ class KafkaDlqReplayTest {
     @Test
     void mainAcceptsRestrictedRoundResolutionSource() throws Exception {
         replayEmptyDeadLetterTopic("game.round-resolution");
+    }
+
+    @Test
+    void replayLetsKafkaTimestampAnOldRecordAndPreservesItsEventTime() throws Exception {
+        var source = "game.round-resolution";
+        var deadLetter = new TopicPartition(source + ".dlq", 1);
+        var key = "game-1".getBytes(StandardCharsets.UTF_8);
+        var value = "{}".getBytes(StandardCharsets.UTF_8);
+        var occurredAt = "2020-01-01T00:00:00Z".getBytes(StandardCharsets.UTF_8);
+        var headers = new RecordHeaders().add("occurredAt", occurredAt).add("kafka_dlt-exception-fqcn", new byte[0]);
+        var parked = new ConsumerRecord<>(
+                deadLetter.topic(),
+                deadLetter.partition(),
+                0L,
+                1_577_836_800_000L,
+                TimestampType.CREATE_TIME,
+                key.length,
+                value.length,
+                key,
+                value,
+                headers,
+                Optional.empty());
+        var partition = new PartitionInfo(deadLetter.topic(), deadLetter.partition(), null, new Node[0], new Node[0]);
+        var partitions = List.of(partition);
+
+        try (var consumers = mockConstruction(KafkaConsumer.class, (mock, context) -> {
+                    when(mock.partitionsFor(deadLetter.topic())).thenReturn(partitions);
+                    when(mock.endOffsets(any())).thenReturn(Map.of(deadLetter, 1L));
+                    when(mock.position(deadLetter)).thenReturn(0L, 1L);
+                    when(mock.poll(any(Duration.class)))
+                            .thenReturn(new ConsumerRecords<>(Map.of(deadLetter, List.of(parked)), Map.of()));
+                });
+                var producers = mockConstruction(
+                        KafkaProducer.class,
+                        (mock, context) -> when(mock.send(any())).thenAnswer(invocation -> {
+                            ProducerRecord<byte[], byte[]> published = invocation.getArgument(0);
+                            assertThat(published.timestamp()).isNull();
+                            assertThat(published.topic()).isEqualTo(source);
+                            assertThat(published.partition()).isEqualTo(deadLetter.partition());
+                            assertThat(published.key()).isEqualTo(key);
+                            assertThat(published.value()).isEqualTo(value);
+                            assertThat(published
+                                            .headers()
+                                            .lastHeader("occurredAt")
+                                            .value())
+                                    .isEqualTo(occurredAt);
+                            assertThat(published.headers().headers("kafka_dlt-exception-fqcn"))
+                                    .isEmpty();
+                            return CompletableFuture.completedFuture(null);
+                        }))) {
+            assertThat(KafkaDlqReplay.replay(new Properties(), source, "game-1"))
+                    .isEqualTo(1);
+            verify(consumers.constructed().get(0)).assign(List.of(deadLetter));
+            verify(producers.constructed().get(0)).send(any());
+        }
     }
 
     private void replayEmptyDeadLetterTopic(String source) throws Exception {
