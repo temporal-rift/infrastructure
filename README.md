@@ -93,11 +93,13 @@ outside local development would source real credentials from a secrets manager a
 
 ### Erasing one player's data
 
-An erasure request for a player must be followed through every carrier of player-identifying event payloads:
+Pause dead-letter replay for every game whose parked records can contain the player's data. Keep replay paused for
+those games until the affected dead-letter records have expired. If replay was in flight, stop it and account for
+any copies it already published. Check every carrier of player-identifying data before completing erasure.
 
 | Carrier | How the player's data is removed |
 |---|---|
-| `game.events`, `game.round-resolution`, `timeline.events`, `game.commands` | Self-expiring: no action needed once the topic's retention window (see above) elapses. There is no compaction or manual tombstoning of these topics — a request that cannot wait out the retention window is not satisfiable by these topics alone. |
+| `game.events`, `game.round-resolution`, `timeline.events`, `game.commands` | Allow the topic's retention window to elapse from the latest relevant write, including any replay, and confirm Kafka removed the affected segments. These topics have no per-player purge. |
 | `game.events.dlq`, `timeline.events.dlq`, `game.commands.dlq`, `game.round-resolution.dlq` | Same as above, on their own 30-day window. |
 | `game-service`'s database | Durable — does not expire on its own. Delete the player's rows from every table that references their player id (lobby membership, hand/selection state, action history, score records) via that service's own migrations/tooling; do not rely on retention. |
 | `timeline-service`'s database | Durable. Its event-sourced store retains `FutureEvent` history; delete or redact rows referencing the player's id the same way. |
