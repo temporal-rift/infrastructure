@@ -37,6 +37,8 @@ class TopicAccessControlIT {
     void retentionMatchesDocumentedClassPerTopic() throws Exception {
         var expectedRetentionMs = Map.of(
                 "game.events", "604800000",
+                "game.round-resolution", "604800000",
+                "game.round-resolution.dlq", "2592000000",
                 "timeline.events", "604800000",
                 "game.commands", "86400000",
                 "game.events.dlq", "2592000000",
@@ -83,8 +85,38 @@ class TopicAccessControlIT {
     }
 
     @Test
+    void roundResolutionIsRestrictedToGameProducerAndTimelineConsumer() throws Exception {
+        var topic = "game.round-resolution";
+        var message = UUID.randomUUID().toString();
+        try (var producer = producerFor(SecureKafka.gameServiceProperties())) {
+            producer.send(new ProducerRecord<>(topic, "game-id", message)).get();
+        }
+
+        var settlementProperties = SecureKafka.timelineServiceProperties();
+        settlementProperties.put(ConsumerConfig.GROUP_ID_CONFIG, "timeline-service.round-resolution-it");
+        settlementProperties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        try (var consumer = consumerFor(settlementProperties)) {
+            consumer.subscribe(List.of(topic));
+            var seen = new ArrayList<String>();
+            await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+                consumer.poll(Duration.ofMillis(500)).forEach(received -> seen.add(received.value()));
+                assertThat(seen).contains(message);
+            });
+        }
+
+        var projectionProperties = SecureKafka.readServiceProperties();
+        projectionProperties.put(ConsumerConfig.GROUP_ID_CONFIG, "read-service.round-resolution-it");
+        try (var consumer = consumerFor(projectionProperties)) {
+            consumer.subscribe(List.of(topic));
+            var pollTimeout = Duration.ofSeconds(10);
+            assertThatThrownBy(() -> consumer.poll(pollTimeout)).isInstanceOf(TopicAuthorizationException.class);
+        }
+    }
+
+    @Test
     void serviceDeadLetterWriteGrantsMatchTheTopicsItOwns() throws Exception {
         assertCanProduce(SecureKafka.timelineServiceProperties(), "game.events.dlq");
+        assertCanProduce(SecureKafka.timelineServiceProperties(), "game.round-resolution.dlq");
         assertCanProduce(SecureKafka.gameServiceProperties(), "timeline.events.dlq");
         assertCanProduce(SecureKafka.gameServiceProperties(), "game.commands.dlq");
     }
@@ -111,7 +143,7 @@ class TopicAccessControlIT {
 
     @Test
     void consumingOutsideGrantedTopicSetIsDenied() {
-        // timeline-service produces timeline.events and consumes game.events only -- it has no grant on
+        // timeline-service has no grant on
         // game.commands, which only game-service's PlayerReconnectKafkaConsumer is authorized to read.
         var consumerProperties = SecureKafka.timelineServiceProperties();
         consumerProperties.put(ConsumerConfig.GROUP_ID_CONFIG, "timeline-service.topic-access-control-it");

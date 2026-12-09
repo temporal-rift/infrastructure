@@ -38,7 +38,7 @@ import org.apache.kafka.common.serialization.ByteArraySerializer;
 public final class KafkaDlqReplay {
 
     private static final Set<String> REPLAYABLE_SOURCE_TOPICS =
-            Set.of("game.events", "timeline.events", "game.commands");
+            Set.of("game.events", "timeline.events", "game.commands", "game.round-resolution");
     private static final String DEAD_LETTER_HEADER_PREFIX = "kafka_dlt-";
     private static final String OPTION_BOOTSTRAP_SERVER = "bootstrap-server";
     private static final String OPTION_SOURCE_TOPIC = "source-topic";
@@ -62,7 +62,8 @@ public final class KafkaDlqReplay {
 
     /**
      * Replays matching records while preserving each source partition's order, key, payload, and application headers.
-     * Dead-letter diagnostic headers are removed so a source consumer receives the original application record shape.
+     * A fresh Kafka timestamp starts a new source-topic retention window while the event's occurrence time stays in
+     * its application headers. Dead-letter diagnostic headers are removed.
      */
     public static int replay(Properties connectionProperties, String sourceTopic, String gameId)
             throws InterruptedException, ExecutionException {
@@ -134,7 +135,6 @@ public final class KafkaDlqReplay {
                     deliveries.add(producer.send(new ProducerRecord<>(
                             sourceTopic,
                             parkedRecord.partition(),
-                            parkedRecord.timestamp(),
                             parkedRecord.key(),
                             parkedRecord.value(),
                             applicationHeaders(parkedRecord.headers()))));
