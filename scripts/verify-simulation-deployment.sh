@@ -159,6 +159,9 @@ grant_lines="$(grep -E '^grant ' "$acls_script" || true)"
   || fail "$acls_script must grant the lane observer its read-only event access."
 echo "$grant_lines" | grep -q "game.events" && echo "$grant_lines" | grep -q "timeline.events" \
   || fail "$acls_script must grant the lane observer's game.events and timeline.events reads."
+if echo "$grant_lines" | grep -q -E 'game\.actor-round-plans|game\.round-resolution'; then
+  fail "$acls_script must not grant the lane observer access to restricted round topics."
+fi
 if echo "$grant_lines" | grep -q -E 'bot|operator'; then
   fail "$acls_script must not grant broker access to bot or operator identities: they use only HTTP participant and control APIs."
 fi

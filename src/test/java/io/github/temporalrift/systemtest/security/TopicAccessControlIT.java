@@ -39,6 +39,8 @@ class TopicAccessControlIT {
                 "game.events", "604800000",
                 "game.round-resolution", "604800000",
                 "game.round-resolution.dlq", "2592000000",
+                "game.actor-round-plans", "604800000",
+                "game.actor-round-plans.dlq", "2592000000",
                 "timeline.events", "604800000",
                 "game.commands", "86400000",
                 "game.events.dlq", "2592000000",
@@ -114,16 +116,46 @@ class TopicAccessControlIT {
     }
 
     @Test
+    void actorReceiptsAreRestrictedToGameProducerAndReadConsumer() throws Exception {
+        var topic = "game.actor-round-plans";
+        var message = UUID.randomUUID().toString();
+        try (var producer = producerFor(SecureKafka.gameServiceProperties())) {
+            producer.send(new ProducerRecord<>(topic, "game-id", message)).get();
+        }
+        var readProperties = SecureKafka.readServiceProperties();
+        readProperties.put(ConsumerConfig.GROUP_ID_CONFIG, "read-service.actor-round-plans-it");
+        readProperties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        try (var consumer = consumerFor(readProperties)) {
+            consumer.subscribe(List.of(topic));
+            var seen = new ArrayList<String>();
+            await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+                consumer.poll(Duration.ofMillis(500)).forEach(received -> seen.add(received.value()));
+                assertThat(seen).contains(message);
+            });
+        }
+        for (var restricted : List.of(topic, topic + ".dlq")) {
+            var timelineProperties = SecureKafka.timelineServiceProperties();
+            timelineProperties.put(ConsumerConfig.GROUP_ID_CONFIG, "timeline-service.actor-round-plans-it");
+            try (var consumer = consumerFor(timelineProperties)) {
+                consumer.subscribe(List.of(restricted));
+                assertThatThrownBy(() -> consumer.poll(Duration.ofSeconds(10)))
+                        .isInstanceOf(TopicAuthorizationException.class);
+            }
+        }
+    }
+
+    @Test
     void serviceDeadLetterWriteGrantsMatchTheTopicsItOwns() throws Exception {
         assertCanProduce(SecureKafka.timelineServiceProperties(), "game.events.dlq");
         assertCanProduce(SecureKafka.timelineServiceProperties(), "game.round-resolution.dlq");
+        assertCanProduce(SecureKafka.readServiceProperties(), "game.actor-round-plans.dlq");
         assertCanProduce(SecureKafka.gameServiceProperties(), "timeline.events.dlq");
         assertCanProduce(SecureKafka.gameServiceProperties(), "game.commands.dlq");
     }
 
     @Test
     void producingOutsideGrantedTopicSetIsDeniedAndLogged() {
-        // read-service has no producer anywhere in its own code, and no produce grant on any topic.
+        // read-service may only write its restricted receipt DLQ.
         try (var producer = producerFor(SecureKafka.readServiceProperties())) {
             var future = producer.send(new ProducerRecord<>("game.events", "key", "should-be-denied"));
             assertThatThrownBy(future::get)

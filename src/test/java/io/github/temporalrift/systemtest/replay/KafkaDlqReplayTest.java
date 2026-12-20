@@ -47,6 +47,11 @@ class KafkaDlqReplayTest {
     }
 
     @Test
+    void mainAcceptsRestrictedActorReceiptSource() throws Exception {
+        replayEmptyDeadLetterTopic("game.actor-round-plans");
+    }
+
+    @Test
     void replayLetsKafkaTimestampAnOldRecordAndPreservesItsEventTime() throws Exception {
         var source = "game.round-resolution";
         var deadLetter = new TopicPartition(source + ".dlq", 1);
