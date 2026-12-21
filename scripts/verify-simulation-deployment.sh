@@ -154,7 +154,7 @@ fi
 [[ -f "$acls_script" ]] || fail "lane broker-grant script not found: $acls_script."
 # Only actual grant invocations count: the grant() helper and the role comments
 # must never satisfy these checks on their own.
-grant_lines="$(grep -E '^[[:space:]]*grant[[:space:]]' "$acls_script" || true)"
+grant_lines="$(sed -E '/^[[:space:]]*#/d; /^[[:space:]]*grant\(\) *\{ *$/d; s/^[[:space:]]*//' "$acls_script" | grep -w grant || true)"
 [[ -n "$grant_lines" ]] \
   || fail "$acls_script must grant the lane observer its read-only event access."
 echo "$grant_lines" | grep -q "game.events" && echo "$grant_lines" | grep -q "timeline.events" \

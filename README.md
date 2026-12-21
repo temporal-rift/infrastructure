@@ -69,8 +69,10 @@ topic that already exists with a different value is reconciled rather than left 
 the provisioner in both directions, so adding or removing a topic requires updating both declarations.
 
 Only the authenticated stack provisions the restricted round topics and their dead-letter topics. Plaintext
-provisioning requires a clean broker without those topics. Keep automatic topic creation disabled.
-Recover restricted events from the original source stream. Generic dead-letter replay rejects both restricted
+stacks pin new games to single-slot mode and skip those topics even if a client creates them. Keep automatic
+topic creation disabled and never attach databases with two-slot games or pending private records to these stacks.
+Recover restricted events from the original source stream within its seven-day retention window. After that
+window, the remaining 30-day dead-letter copy is for diagnosis only. Generic replay rejects both restricted
 streams because a parked copy cannot prove that game-service produced it.
 
 For other topics, replay parked records after the destination consumer has recovered. The replay starts a fresh source-topic

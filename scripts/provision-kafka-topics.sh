@@ -33,15 +33,8 @@ declare -A retention_ms=(
 
 # Plaintext brokers cannot isolate private records. Automatic topic creation is disabled.
 if [ "${#command_config[@]}" -eq 0 ]; then
-  existing=$(/opt/kafka/bin/kafka-topics.sh --bootstrap-server "$bootstrap_server" --list)
   for restricted in game.actor-round-plans game.round-resolution; do
-    for topic in "$restricted" "$restricted.dlq"; do
-      if grep -Fxq "$topic" <<< "$existing"; then
-        echo "Restricted topic $topic already exists on a plaintext broker. Use a clean broker." >&2
-        exit 1
-      fi
-      unset "retention_ms[$topic]"
-    done
+    unset "retention_ms[$restricted]" "retention_ms[$restricted.dlq]"
   done
 fi
 

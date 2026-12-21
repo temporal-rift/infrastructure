@@ -458,6 +458,15 @@ for topic in 'game. --resource-pattern-type prefixed' '"$private_topic"'; do
     run_validator "$wildcard_root"
 done
 
+for command_word in '"grant"' 'true && grant'; do
+  cp "$repo_root/scripts/provision-kafka-simulation-acls.sh" "$wildcard_root/acls.sh"
+  printf '%s "$lane-observer" --operation Read --topic game.actor-round-plans\n' "$command_word" >> "$wildcard_root/acls.sh"
+  SIMULATION_ACLS_SCRIPT="$wildcard_root/acls.sh" assert_failure_contains "restricted round topics" \
+    run_validator "$wildcard_root"
+done
+sed 's/^grant /  grant /' "$repo_root/scripts/provision-kafka-simulation-acls.sh" > "$wildcard_root/acls.sh"
+SIMULATION_ACLS_SCRIPT="$wildcard_root/acls.sh" run_validator "$wildcard_root"
+
 # The manifest attributes the bundle's effective rules document, its meaning digest, and the
 # retained file's artifact digest.
 digests_root="$fixtures_dir/digests"
