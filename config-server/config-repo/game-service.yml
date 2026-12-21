@@ -15,6 +15,8 @@ game:
     scoring-completion-sweep-interval: 1s
     era-saga-scores-updated-sweep-interval: 1s
   rules:
+    # Keep objective mode disabled until the coordinated gameplay rollout is ready.
+    action-mode: SINGLE_SLOT
     min-players: 3
     max-players: 5
     max-cascaded-paradoxes: 3

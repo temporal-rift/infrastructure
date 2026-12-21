@@ -4,9 +4,7 @@
 game:
   rules:
     probability:
-      momentum-bonus: 10
-      rally-multiplier: 1.5
-      # Off at 0: an accepted Thread opens the pending link but moves no probability.
+      # Legacy mode: an accepted Thread opens the pending link but moves no probability.
       thread-shift: 0
       erased-weight-to-written-outcome: true
     paradox-resolution-timer-seconds: 120

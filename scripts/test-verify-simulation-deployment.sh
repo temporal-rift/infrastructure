@@ -504,6 +504,43 @@ grep -q '"game.rules.victory.normal-victory":true' "$shared_rules" \
   || { echo "The shared config repository must resolve normal-victory true." >&2; exit 1; }
 grep -q '"game.rules.victory.score-tiebreak":true' "$shared_rules" \
   || { echo "The shared config repository must resolve score-tiebreak true next to normal-victory." >&2; exit 1; }
+# Verify the individual consumer views, since a merged rules document can hide missing shared keys.
+"$(simulation_python)" - "$repo_root" <<'PY'
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+sys.path.insert(0, str(root / "scripts/lib"))
+from effective_rules import resolved_rules
+
+config_repo = root / "config-server/config-repo"
+game = resolved_rules(config_repo, "game-service")
+timeline = resolved_rules(config_repo, "timeline-service")
+shared = {
+    "objective-marks.minimum-offered-inward-cards": 2,
+    "probability.objective-mark-thread-shift": 5,
+    "probability.push-shift.I": 10,
+    "probability.floor": 0,
+    "probability.ceiling": 90,
+    "probability.band-low-max": 30,
+    "probability.band-medium-max": 60,
+    "probability.momentum-bonus": 10,
+    "probability.rally-multiplier": 1.5,
+}
+for rules in (game, timeline):
+    for key, expected in shared.items():
+        assert rules[f"game.rules.{key}"] == expected, key
+
+assert game["game.rules.action-mode"] == "SINGLE_SLOT"
+assert game["game.rules.cards-per-deal"] == 7
+assert game["game.rules.cards-per-hand"] == 5
+assert game["game.rules.hand-deal-forced-types"] == []
+assert [game[f"game.rules.card-grade-weights.{grade}"] for grade in ("I", "II", "III")] == [60, 30, 10]
+assert [game[f"game.rules.card-category-weights.{category}"] for category in (
+    "PROBABILITY_SHIFTER", "INFORMATION", "DISRUPTION", "PARADOX"
+)] == [35, 25, 25, 15]
+assert timeline["game.rules.probability.thread-shift"] == 0
+PY
 [[ "$shared_digest" == "$(simulation_effective_rules_document_digest "$shared_rules")" ]] \
   || { echo "The shared config repository's canonical digest must be stable." >&2; exit 1; }
 

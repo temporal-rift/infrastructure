@@ -18,9 +18,16 @@ game:
       detonate-contests-stabilize: true
     foresight:
       writings-per-era: 1
+    objective-marks:
+      # Minimum Push or Swing cards in an objective-mode offer.
+      minimum-offered-inward-cards: 2
     probability:
       floor: 0
       ceiling: 90
+      momentum-bonus: 10
+      rally-multiplier: 1.5
+      # First matching Thread per era in objective mode.
+      objective-mark-thread-shift: 5
       push-shift:
         I: 10
         II: 20
