@@ -37,8 +37,9 @@ import org.apache.kafka.common.serialization.ByteArraySerializer;
  */
 public final class KafkaDlqReplay {
 
+    // A restricted DLQ writer cannot attest that a parked payload originated at game-service.
     private static final Set<String> REPLAYABLE_SOURCE_TOPICS =
-            Set.of("game.events", "timeline.events", "game.commands", "game.round-resolution");
+            Set.of("game.events", "timeline.events", "game.commands");
     private static final String DEAD_LETTER_HEADER_PREFIX = "kafka_dlt-";
     private static final String OPTION_BOOTSTRAP_SERVER = "bootstrap-server";
     private static final String OPTION_SOURCE_TOPIC = "source-topic";

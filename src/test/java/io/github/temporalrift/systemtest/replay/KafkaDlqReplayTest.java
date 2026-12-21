@@ -42,13 +42,18 @@ class KafkaDlqReplayTest {
     }
 
     @Test
-    void mainAcceptsRestrictedRoundResolutionSource() throws Exception {
-        replayEmptyDeadLetterTopic("game.round-resolution");
+    void restrictedDeadLettersCannotBePromotedToSourceEvents() {
+        var properties = new Properties();
+        for (var source : List.of("game.round-resolution", "game.actor-round-plans")) {
+            assertThatThrownBy(() -> KafkaDlqReplay.replay(properties, source, "game-1"))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("Unsupported source topic");
+        }
     }
 
     @Test
     void replayLetsKafkaTimestampAnOldRecordAndPreservesItsEventTime() throws Exception {
-        var source = "game.round-resolution";
+        var source = "game.events";
         var deadLetter = new TopicPartition(source + ".dlq", 1);
         var key = "game-1".getBytes(StandardCharsets.UTF_8);
         var value = "{}".getBytes(StandardCharsets.UTF_8);

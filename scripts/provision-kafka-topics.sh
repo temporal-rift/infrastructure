@@ -21,6 +21,8 @@ declare -A retention_ms=(
   [game.events]=604800000
   [game.round-resolution]=604800000
   [game.round-resolution.dlq]=2592000000
+  [game.actor-round-plans]=604800000
+  [game.actor-round-plans.dlq]=2592000000
   [timeline.events]=604800000
   [game.commands]=86400000
   [game.events.dlq]=2592000000
@@ -28,6 +30,13 @@ declare -A retention_ms=(
   [game.commands.dlq]=2592000000
 )
 # kafka-topology:end
+
+# Plaintext brokers cannot isolate private records. Automatic topic creation is disabled.
+if [ "${#command_config[@]}" -eq 0 ]; then
+  for restricted in game.actor-round-plans game.round-resolution; do
+    unset "retention_ms[$restricted]" "retention_ms[$restricted.dlq]"
+  done
+fi
 
 for topic in "${!retention_ms[@]}"; do
   # --if-not-exists silently ignores --config on a topic that already exists, so retention is

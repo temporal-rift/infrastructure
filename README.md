@@ -52,6 +52,8 @@ README. Its dev server routes API paths to the owning service the same way the p
 | `game.events` | Domain events | Carries events produced by game-service for timeline-service and read-service. |
 | `game.round-resolution` | Restricted domain events | Carries complete frozen rounds from game-service to timeline-service only. |
 | `game.round-resolution.dlq` | Restricted dead-letter | Holds frozen round inputs that timeline-service could not process. |
+| `game.actor-round-plans` | Restricted domain events | Carries actor-private plan receipts from game-service to read-service only. |
+| `game.actor-round-plans.dlq` | Restricted dead-letter | Holds actor-private receipts that read-service could not process. |
 | `timeline.events` | Domain events | Carries resolved timeline events for game-service and read-service. |
 | `game.commands` | Commands | Carries commands for game-service. |
 | `game.events.dlq` | Dead-letter | Holds game event records that timeline-service could not process after retries. |
@@ -60,13 +62,20 @@ README. Its dev server routes API paths to the owning service the same way the p
 <!-- kafka-topology:end -->
 
 `compose.yml`'s topic-provisioning step (`scripts/provision-kafka-topics.sh`) pins an explicit `retention.ms` on
-every topic instead of leaving it at the broker default, matching its class: `game.events`, `game.round-resolution` and `timeline.events`
+every topic instead of leaving it at the broker default, matching its class: `game.events`, `game.round-resolution`, `game.actor-round-plans` and `timeline.events`
 (domain replay window, 7 days), `game.commands` (transient commands, 1 day), and each source-specific dead-letter
 topic (30 days — long enough to investigate a parked poison message). The script re-applies retention on every run, so a
 topic that already exists with a different value is reconciled rather than left as-is. CI validates this table against
 the provisioner in both directions, so adding or removing a topic requires updating both declarations.
 
-Replay parked records after the destination consumer has recovered. The replay starts a fresh source-topic
+Only the authenticated stack provisions the restricted round topics and their dead-letter topics. Plaintext
+stacks pin new games to single-slot mode and skip those topics even if a client creates them. Keep automatic
+topic creation disabled and never attach databases with two-slot games or pending private records to these stacks.
+Recover restricted events from the original source stream within its seven-day retention window. After that
+window, the remaining 30-day dead-letter copy is for diagnosis only. Generic replay rejects both restricted
+streams because a parked copy cannot prove that game-service produced it.
+
+For other topics, replay parked records after the destination consumer has recovered. The replay starts a fresh source-topic
 retention window and preserves the event's `occurredAt` header. The command confirms Kafka accepted the records.
 Verify that the destination consumer processed them before the window elapses. If it did not, replay again once it
 recovers, while the original records are still available in the dead-letter topic.
@@ -99,8 +108,8 @@ any copies it already published. Check every carrier of player-identifying data 
 
 | Carrier | How the player's data is removed |
 |---|---|
-| `game.events`, `game.round-resolution`, `timeline.events`, `game.commands` | Allow the topic's retention window to elapse from the latest relevant write, including any replay, and confirm Kafka removed the affected segments. These topics have no per-player purge. |
-| `game.events.dlq`, `timeline.events.dlq`, `game.commands.dlq`, `game.round-resolution.dlq` | Same as above, on their own 30-day window. |
+| `game.events`, `game.round-resolution`, `game.actor-round-plans`, `timeline.events`, `game.commands` | Allow the topic's retention window to elapse from the latest relevant write, including any replay, and confirm Kafka removed the affected segments. These topics have no per-player purge. |
+| `game.events.dlq`, `timeline.events.dlq`, `game.commands.dlq`, `game.round-resolution.dlq`, `game.actor-round-plans.dlq` | Same as above, on their own 30-day window. |
 | `game-service`'s database | Durable — does not expire on its own. Delete the player's rows from every table that references their player id (lobby membership, hand/selection state, action history, score records) via that service's own migrations/tooling; do not rely on retention. |
 | `timeline-service`'s database | Durable. Its event-sourced store retains `FutureEvent` history; delete or redact rows referencing the player's id the same way. |
 | `read-service`'s database | Durable. Delete the player's projection rows (game state, game history, player-game-state) the same way. |

@@ -154,16 +154,22 @@ fi
 [[ -f "$acls_script" ]] || fail "lane broker-grant script not found: $acls_script."
 # Only actual grant invocations count: the grant() helper and the role comments
 # must never satisfy these checks on their own.
-grant_lines="$(grep -E '^grant ' "$acls_script" || true)"
+grant_lines="$(sed -E '/^[[:space:]]*#/d; /^[[:space:]]*grant\(\) *\{ *$/d; s/^[[:space:]]*//' "$acls_script" | grep -w grant || true)"
 [[ -n "$grant_lines" ]] \
   || fail "$acls_script must grant the lane observer its read-only event access."
 echo "$grant_lines" | grep -q "game.events" && echo "$grant_lines" | grep -q "timeline.events" \
   || fail "$acls_script must grant the lane observer's game.events and timeline.events reads."
+if echo "$grant_lines" | grep -q -E 'game\.actor-round-plans|game\.round-resolution'; then
+  fail "$acls_script must not grant the lane observer access to restricted round topics."
+fi
 if echo "$grant_lines" | grep -q -E 'bot|operator'; then
   fail "$acls_script must not grant broker access to bot or operator identities: they use only HTTP participant and control APIs."
 fi
 if echo "$grant_lines" | grep -q '\*'; then
   fail "$acls_script must not contain wildcard broker grants: every lane grant names its topic or group."
+fi
+if echo "$grant_lines" | grep -Evq '^grant "\$lane-observer" --operation Read (--operation Describe --topic (game|timeline)\.events|--group "\$lane-observer\." --resource-pattern-type prefixed)$'; then
+  fail "$acls_script must use literal public event topics and the lane observer group only."
 fi
 
 # --- Memory limits ---

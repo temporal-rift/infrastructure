@@ -50,6 +50,7 @@ services:
         user_admin="admin-local-demo-secret"
         user_game-service="game-service-local-demo-secret"
         user_timeline-service="timeline-service-local-demo-secret"
+        user_sim-lane-observer="sim-lane-observer-local-demo-secret"
         user_read-service="read-service-local-demo-secret";
       KAFKA_LISTENER_NAME_SASL__PLAINTEXT__HOST_PLAIN_SASL_JAAS_CONFIG: >-
         org.apache.kafka.common.security.plain.PlainLoginModule required
@@ -57,6 +58,7 @@ services:
         user_admin="admin-local-demo-secret"
         user_game-service="game-service-local-demo-secret"
         user_timeline-service="timeline-service-local-demo-secret"
+        user_sim-lane-observer="sim-lane-observer-local-demo-secret"
         user_read-service="read-service-local-demo-secret";
       # Authorization: deny by default, ACLs granted explicitly below by provision-kafka-acls.sh.
       KAFKA_AUTHORIZER_CLASS_NAME: org.apache.kafka.metadata.authorizer.StandardAuthorizer
@@ -91,6 +93,7 @@ services:
       - |
         /scripts/provision-kafka-topics.sh kafka-secure:9092 /scripts/kafka-admin-client.properties
         /scripts/provision-kafka-acls.sh kafka-secure:9092 /scripts/kafka-admin-client.properties
+        /bin/bash /scripts/provision-kafka-simulation-acls.sh kafka-secure:9092 /scripts/kafka-admin-client.properties
     depends_on:
       kafka-secure:
         condition: service_healthy
