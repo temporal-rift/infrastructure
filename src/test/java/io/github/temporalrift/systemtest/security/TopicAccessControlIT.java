@@ -133,13 +133,37 @@ class TopicAccessControlIT {
                 assertThat(seen).contains(message);
             });
         }
-        for (var restricted : List.of(topic, topic + ".dlq")) {
-            var timelineProperties = SecureKafka.timelineServiceProperties();
-            timelineProperties.put(ConsumerConfig.GROUP_ID_CONFIG, "timeline-service.actor-round-plans-it");
-            try (var consumer = consumerFor(timelineProperties)) {
+        assertReceiptReadsDenied(SecureKafka.timelineServiceProperties(), "timeline-service.actor-round-plans-it");
+    }
+
+    @Test
+    void observerCanReadPublicEventsButNeitherReceiptTopic() throws Exception {
+        var observer = SecureKafka.clientProperties("sim-lane-observer", "sim-lane-observer-local-demo-secret");
+        var message = UUID.randomUUID().toString();
+        try (var producer = producerFor(SecureKafka.gameServiceProperties())) {
+            producer.send(new ProducerRecord<>("game.events", "game-id", message))
+                    .get();
+        }
+        observer.put(ConsumerConfig.GROUP_ID_CONFIG, "sim-lane-observer.public-it");
+        observer.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        try (var consumer = consumerFor(observer)) {
+            consumer.subscribe(List.of("game.events"));
+            var seen = new ArrayList<String>();
+            await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+                consumer.poll(Duration.ofMillis(500)).forEach(received -> seen.add(received.value()));
+                assertThat(seen).contains(message);
+            });
+        }
+        assertReceiptReadsDenied(observer, "sim-lane-observer.actor-round-plans-it");
+    }
+
+    private static void assertReceiptReadsDenied(Properties properties, String group) {
+        properties.put(ConsumerConfig.GROUP_ID_CONFIG, group);
+        var pollTimeout = Duration.ofSeconds(10);
+        for (var restricted : List.of("game.actor-round-plans", "game.actor-round-plans.dlq")) {
+            try (var consumer = consumerFor(properties)) {
                 consumer.subscribe(List.of(restricted));
-                assertThatThrownBy(() -> consumer.poll(Duration.ofSeconds(10)))
-                        .isInstanceOf(TopicAuthorizationException.class);
+                assertThatThrownBy(() -> consumer.poll(pollTimeout)).isInstanceOf(TopicAuthorizationException.class);
             }
         }
     }

@@ -154,7 +154,7 @@ fi
 [[ -f "$acls_script" ]] || fail "lane broker-grant script not found: $acls_script."
 # Only actual grant invocations count: the grant() helper and the role comments
 # must never satisfy these checks on their own.
-grant_lines="$(grep -E '^grant ' "$acls_script" || true)"
+grant_lines="$(grep -E '^[[:space:]]*grant[[:space:]]' "$acls_script" || true)"
 [[ -n "$grant_lines" ]] \
   || fail "$acls_script must grant the lane observer its read-only event access."
 echo "$grant_lines" | grep -q "game.events" && echo "$grant_lines" | grep -q "timeline.events" \
@@ -167,6 +167,9 @@ if echo "$grant_lines" | grep -q -E 'bot|operator'; then
 fi
 if echo "$grant_lines" | grep -q '\*'; then
   fail "$acls_script must not contain wildcard broker grants: every lane grant names its topic or group."
+fi
+if echo "$grant_lines" | grep -Evq '^grant "\$lane-observer" --operation Read (--operation Describe --topic (game|timeline)\.events|--group "\$lane-observer\." --resource-pattern-type prefixed)$'; then
+  fail "$acls_script must use literal public event topics and the lane observer group only."
 fi
 
 # --- Memory limits ---

@@ -68,7 +68,12 @@ topic (30 days — long enough to investigate a parked poison message). The scri
 topic that already exists with a different value is reconciled rather than left as-is. CI validates this table against
 the provisioner in both directions, so adding or removing a topic requires updating both declarations.
 
-Replay parked records after the destination consumer has recovered. The replay starts a fresh source-topic
+Only the authenticated stack provisions the restricted round topics and their dead-letter topics. Plaintext
+provisioning requires a clean broker without those topics. Keep automatic topic creation disabled.
+Recover restricted events from the original source stream. Generic dead-letter replay rejects both restricted
+streams because a parked copy cannot prove that game-service produced it.
+
+For other topics, replay parked records after the destination consumer has recovered. The replay starts a fresh source-topic
 retention window and preserves the event's `occurredAt` header. The command confirms Kafka accepted the records.
 Verify that the destination consumer processed them before the window elapses. If it did not, replay again once it
 recovers, while the original records are still available in the dead-letter topic.
