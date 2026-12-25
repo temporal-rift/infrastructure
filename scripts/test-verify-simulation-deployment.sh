@@ -539,7 +539,12 @@ assert [game[f"game.rules.card-grade-weights.{grade}"] for grade in ("I", "II", 
 assert [game[f"game.rules.card-category-weights.{category}"] for category in (
     "PROBABILITY_SHIFTER", "INFORMATION", "DISRUPTION", "PARADOX"
 )] == [35, 25, 25, 15]
-assert timeline["game.rules.probability.thread-shift"] == 0
+assert game["game.rules.victory.weaver-chain-length"] == 4
+for retired in (
+    "tapestry-absorbs-chain-conflict", "tapestry.protection", "paradox.chain-conflict",
+    "paradox.fate-contradiction", "victory.weaver-chain-length", "probability.thread-shift",
+):
+    assert f"game.rules.{retired}" not in timeline, retired
 PY
 [[ "$shared_digest" == "$(simulation_effective_rules_document_digest "$shared_rules")" ]] \
   || { echo "The shared config repository's canonical digest must be stable." >&2; exit 1; }

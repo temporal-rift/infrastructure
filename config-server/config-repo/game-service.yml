@@ -29,8 +29,8 @@ game:
     cards-per-deal: 7
     win-score-threshold: 20
     annihilate-earliest-round: 2
-    # weaver-chain-length is shared with timeline-service and served from application.yml.
     victory:
+      weaver-chain-length: 4
       # On: era boundaries check the score threshold and faction objectives for a winner. Off lets recording
       # runs play the full arc to the end-of-arc ending.
       normal-victory: true
