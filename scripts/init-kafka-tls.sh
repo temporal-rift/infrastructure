@@ -9,7 +9,9 @@ case "${KAFKA_AUDIENCE:-game}" in
     [[ ${SIMULATION_LANE:-} =~ ^[a-z0-9][a-z0-9-]*$ ]] || exit 1
     names+=",dns:kafka.$SIMULATION_LANE.lane" ;;
 esac
+now=$(date +%s)
 if [[ -s broker/server.p12 && -s broker/ca.pem && -s broker/tls-password &&
+      -s broker/renew-at && $(cat broker/renew-at) =~ ^[0-9]+$ && $(cat broker/renew-at) -gt $now &&
       -f broker/names && $(cat broker/names) == "$names" ]] &&
    keytool -printcert -file broker/ca.pem >/dev/null; then
   exit 0
@@ -32,5 +34,6 @@ keytool -importcert "${server[@]}" -alias issuer -file "$work/ca.pem" -noprompt
 keytool -importcert "${server[@]}" -alias broker -file "$work/signed" -noprompt
 printf '%s\n' "$TLS_PASSWORD" > "$work/tls-password"
 printf '%s\n' "$names" > "$work/names"
+printf '%s\n' "$((now + 334 * 86400))" > "$work/renew-at"
 chown 1000:1000 "$work/server.p12" "$work/tls-password" "$work/ca.pem"
-mv "$work/server.p12" "$work/tls-password" "$work/ca.pem" "$work/names" broker/
+mv "$work/server.p12" "$work/tls-password" "$work/ca.pem" "$work/names" "$work/renew-at" broker/

@@ -61,20 +61,28 @@ README. Its dev server routes API paths to the owning service the same way the p
 | `game.commands.dlq` | Dead-letter | Holds command records that game-service could not process after retries. |
 <!-- kafka-topology:end -->
 
-`compose.yml`'s topic-provisioning step (`scripts/provision-kafka-topics.sh`) pins an explicit `retention.ms` on
+The Compose provisioner uses Kafka Admin and `kafka-topics.properties` to pin an explicit `retention.ms` on
 every topic instead of leaving it at the broker default, matching its class: `game.events`, `game.round-resolution`, `game.actor-round-plans` and `timeline.events`
 (domain replay window, 7 days), `game.commands` (transient commands, 1 day), and each source-specific dead-letter
-topic (30 days — long enough to investigate a parked poison message). The script re-applies retention on every run, so a
+topic (30 days — long enough to investigate a parked poison message). The provisioner reapplies retention on every run, so a
 topic that already exists with a different value is reconciled rather than left as-is. CI validates this table against
 the provisioner in both directions, so adding or removing a topic requires updating both declarations.
 
 Every playable stack provisions the private round topics and their dead-letter topics. Compose generates
 a separate identity per service and project. Only the broker and provisioner mount the administrative
-credentials. Startup requires successful provisioning and a check of the effective timeline readers.
+credentials. Startup requires the complete broker ACL set to match the policy. Missing grants are added.
+Unexpected permissions block startup until an administrator investigates and removes them.
 All client, replication and controller connections use SASL_SSL with hostname verification.
 The initializer creates a project CA in memory and signs the broker certificate for the advertised
 hostnames. Only the broker volume retains the server key. Clients receive the public CA certificate
-and their own login. Recreate disposable broker volumes before certificate expiry.
+and their own credentials. Game, Timeline and Read import their password through a Spring Boot config tree
+and trust the CA through an SSL bundle. Game also configures the independent Kafka binder explicitly.
+SASL over TLS keeps authorization tied to service identities without distributing a private key to every
+client. Mutual TLS would require issuing, rotating and revoking a certificate for every client.
+
+Restart the entire Compose project between days 334 and 364 of the certificate lifetime. On startup from
+day 334 the initializer replaces the CA and broker certificate together. Recreate all clients so they load
+the new CA. Renewal does not run in the background.
 Recover restricted events from the original source stream within its seven-day retention window. After that
 window, the remaining 30-day dead-letter copy is for diagnosis only. Generic replay rejects both restricted
 streams because a parked copy cannot prove that game-service produced it.
@@ -91,8 +99,8 @@ observer read access within its isolated broker. Never reuse that grant on a rea
 
 `compose.secure.yml` is a wholly separate, standalone Compose stack (own broker, own
 ports, own project name `temporal-rift-secure`) that demonstrates the authenticated, least-privilege topology
-intended for any environment outside local development: SASL/PLAIN authentication and a deny-by-default KRaft
-`StandardAuthorizer`, with `scripts/provision-kafka-acls.sh` granting each service identity only the topics and
+used by the playable stacks. It combines SASL/PLAIN over TLS and a deny-by-default KRaft
+`StandardAuthorizer`, with Kafka Admin granting each service identity only the topics and
 consumer groups its own code actually uses — no wildcards. It never runs as part of the local dev stack; bring it
 up on its own to inspect it:
 

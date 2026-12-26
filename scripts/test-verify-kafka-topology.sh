@@ -25,11 +25,9 @@ write_provisioning() {
   shift
   {
     printf '%s\n' '# kafka-topology:start'
-    printf '%s\n' 'declare -A retention_ms=('
     for topic in "$@"; do
-      printf '  [%s]=1\n' "$topic"
+      printf '%s=1 game-service read-service\n' "$topic"
     done
-    printf '%s\n' ')'
     printf '%s\n' '# kafka-topology:end'
   } > "$path"
 }

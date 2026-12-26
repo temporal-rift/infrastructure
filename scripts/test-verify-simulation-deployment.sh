@@ -80,7 +80,7 @@ run_validator() {
   local root="$1"
   shift
   local compose_file="${SIMULATION_COMPOSE_FILE:-$repo_root/compose.simulation.yml}"
-  local acls_script="${SIMULATION_ACLS_SCRIPT:-$repo_root/scripts/provision-kafka-simulation-acls.sh}"
+  local policy="${SIMULATION_KAFKA_POLICY:-$repo_root/kafka-topics.properties}"
   local manifest_file="${SIMULATION_MANIFEST:-$root/manifest.json}"
   local lane="${FIX_LANE-lane-a}"
   local experiment="${FIX_EXPERIMENT-exp-1}"
@@ -88,7 +88,7 @@ run_validator() {
   local jwt="${FIX_JWT-https://issuer.example}"
   env \
     SIMULATION_COMPOSE_FILE="$compose_file" \
-    SIMULATION_ACLS_SCRIPT="$acls_script" \
+    SIMULATION_KAFKA_POLICY="$policy" \
     SIMULATION_MANIFEST="$manifest_file" \
     SIMULATION_SERVICES_DIR="$root/services" \
     SIMULATION_CONFIG_REPO="$root/config-repo" \
@@ -379,44 +379,14 @@ rm "$bundle_root/bundle/application.yml"
 SIMULATION_MANIFEST="$bundle_root/manifest.json" assert_failure_contains "retained bundle is missing" \
   run_validator "$bundle_root"
 
-# A broker-grant script without the lane observer fails clearly.
-no_observer_root="$fixtures_dir/no-observer"
-setup_valid_deployment "$no_observer_root"
-grep -v 'lane-observer' "$repo_root/scripts/provision-kafka-simulation-acls.sh" > "$no_observer_root/acls.sh"
-SIMULATION_ACLS_SCRIPT="$no_observer_root/acls.sh" assert_failure_contains "must grant the lane observer" \
-  run_validator "$no_observer_root"
-
-# A broker-grant script reaching bot identities fails clearly.
-bot_grant_root="$fixtures_dir/bot-grant"
-setup_valid_deployment "$bot_grant_root"
-cp "$repo_root/scripts/provision-kafka-simulation-acls.sh" "$bot_grant_root/acls.sh"
-echo 'grant lane-bot --operation Read --operation Describe --topic game.events' >> "$bot_grant_root/acls.sh"
-SIMULATION_ACLS_SCRIPT="$bot_grant_root/acls.sh" assert_failure_contains "must not grant broker access to bot or operator identities" \
-  run_validator "$bot_grant_root"
-
-# A broker-grant script with a wildcard grant fails clearly.
-wildcard_root="$fixtures_dir/wildcard"
-setup_valid_deployment "$wildcard_root"
-cp "$repo_root/scripts/provision-kafka-simulation-acls.sh" "$wildcard_root/acls.sh"
-echo 'grant "$lane-observer" --operation Read --topic "*"' >> "$wildcard_root/acls.sh"
-SIMULATION_ACLS_SCRIPT="$wildcard_root/acls.sh" assert_failure_contains "must not contain wildcard" \
-  run_validator "$wildcard_root"
-
-for topic in 'game. --resource-pattern-type prefixed' '"$private_topic"'; do
-  cp "$repo_root/scripts/provision-kafka-simulation-acls.sh" "$wildcard_root/acls.sh"
-  printf 'grant "$lane-observer" --operation Read --operation Describe --topic %s\n' "$topic" >> "$wildcard_root/acls.sh"
-  SIMULATION_ACLS_SCRIPT="$wildcard_root/acls.sh" assert_failure_contains "literal public event topics" \
-    run_validator "$wildcard_root"
+# Preflight rejects missing observer access, unknown principals, wildcard and private grants.
+bad_policy="$fixtures_dir/invalid-topics.properties"
+for edit in 's/ observed$//' 's/ game-service / lane-bot /' 's/^game.events=/*=/' \
+  's/^timeline.events=/timeline.=/' '/^game.actor-round-plans=/s/$/ observed/'; do
+  sed -e 's/\r$//' -e "$edit" "$repo_root/kafka-topics.properties" > "$bad_policy"
+  SIMULATION_KAFKA_POLICY="$bad_policy" assert_failure_contains "Invalid Kafka topic policy" \
+    run_validator "$valid_root"
 done
-
-for command_word in '"grant"' 'true && grant'; do
-  cp "$repo_root/scripts/provision-kafka-simulation-acls.sh" "$wildcard_root/acls.sh"
-  printf '%s "$lane-observer" --operation Read --topic game.actor-round-plans\n' "$command_word" >> "$wildcard_root/acls.sh"
-  SIMULATION_ACLS_SCRIPT="$wildcard_root/acls.sh" assert_failure_contains "restricted round topics" \
-    run_validator "$wildcard_root"
-done
-sed 's/^grant /  grant /' "$repo_root/scripts/provision-kafka-simulation-acls.sh" > "$wildcard_root/acls.sh"
-SIMULATION_ACLS_SCRIPT="$wildcard_root/acls.sh" run_validator "$wildcard_root"
 
 # The manifest attributes the bundle's effective rules document, its meaning digest, and the
 # retained file's artifact digest.

@@ -42,9 +42,9 @@ workbench_e2e_mint() {
     | sed -n 's/.*"access_token" *: *"\([^"]*\)".*/\1/p'
 }
 
-# The Workbench image must load each lane's observer login and trust its broker CA.
+# The Workbench image must derive the observer principal from its lane and load the raw password.
 # Reject older checkouts before provisioning so a case cannot start without a working observer.
-workbench_e2e_min_workbench_revision="0c689bc577211e04ec441c728ef3b4dd5901d8bc"
+workbench_e2e_min_workbench_revision="147aa2ca535a89831e3d375d0231864d70c84b6d"
 
 # Succeeds when the workbench checkout contains the minimum revision; otherwise prints why to stderr and fails.
 # Usage: workbench_e2e_require_workbench_revision <checkout-dir>

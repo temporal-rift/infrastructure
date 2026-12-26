@@ -20,6 +20,9 @@ services:
       - /bin/bash
       - -ec
       - |
+        test "$$KAFKA_SUPER_USERS" = 'User:admin;User:controller'
+        test "$$KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND" = false
+        test "$$KAFKA_AUTHORIZER_CLASS_NAME" = org.apache.kafka.metadata.authorizer.StandardAuthorizer
         export KAFKA_SSL_KEYSTORE_PASSWORD=$$(cat /broker/tls-password)
         export KAFKA_SSL_KEY_PASSWORD="$$KAFKA_SSL_KEYSTORE_PASSWORD"
         exec /etc/kafka/docker/run
@@ -63,11 +66,10 @@ services:
       retries: 12
 
   kafka-topics:
-    image: apache/kafka:3.7.0
+    build: ./src/main/java/io/github/temporalrift/systemtest/kafka
     volumes:
-      - ./scripts:/scripts:ro
+      - ./kafka-topics.properties:/kafka-topics.properties:ro
       - kafka-admin:/identity:ro
-    entrypoint: ["/bin/bash", "/scripts/provision-game-broker.sh"]
     depends_on:
       kafka:
         condition: service_healthy

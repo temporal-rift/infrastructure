@@ -904,9 +904,9 @@ class WorkbenchMilestoneIT {
         var experiment = designer.createExperiment(Manifests.build(deployment, catalog, spec), UUID.randomUUID());
 
         var duplicators = new ArrayList<KafkaDuplicator>();
-        deployment.lanes().forEach(lane -> duplicators.add(new KafkaDuplicator(lane)));
         String runId;
         try {
+            deployment.lanes().forEach(lane -> duplicators.add(new KafkaDuplicator(lane)));
             runId = designer.startRun(experiment.path("experimentId").asString(), UUID.randomUUID())
                     .path("runId")
                     .asString();

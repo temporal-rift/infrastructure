@@ -66,7 +66,7 @@ services:
       - kafka-metrics:/identity:ro
     entrypoint: ["/bin/sh", "-ec"]
     command:
-      - 'exec /bin/kafka_exporter --kafka.server=kafka:9092 --tls.enabled --tls.ca-file=/identity/ca.pem --sasl.enabled --sasl.username=metrics --sasl.password="$$(cat /identity/password)"'
+      - 'exec /bin/kafka_exporter --kafka.server=kafka:9092 --tls.enabled --tls.ca-file=/identity/ca.pem --sasl.enabled --sasl.mechanism=plain --sasl.username=metrics --sasl.password="$$(cat /identity/password)"'
     ports:
       - "9308:9308"
     depends_on:
@@ -168,13 +168,14 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KAFKA_SECURITY_PROTOCOL: SASL_SSL
       KAFKA_SASL_MECHANISM: PLAIN
-      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/identity/application.properties
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/kafka-client.properties
       ZIPKIN_TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
       CONFIG_SERVER_URI: http://config-server:8888
       CONSOLE_LOG_STRUCTURED_FORMAT: logstash
       PORT: 8080
     volumes:
       - kafka-game-service:/identity:ro
+      - ./kafka-client.properties:/kafka-client.properties:ro
     ports:
       - "8080:8080"
     depends_on:
@@ -211,13 +212,14 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KAFKA_SECURITY_PROTOCOL: SASL_SSL
       KAFKA_SASL_MECHANISM: PLAIN
-      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/identity/application.properties
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/kafka-client.properties
       ZIPKIN_TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
       CONFIG_SERVER_URI: http://config-server:8888
       CONSOLE_LOG_STRUCTURED_FORMAT: logstash
       PORT: 8080
     volumes:
       - kafka-timeline-service:/identity:ro
+      - ./kafka-client.properties:/kafka-client.properties:ro
     ports:
       - "8081:8080"
     depends_on:
@@ -254,13 +256,14 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KAFKA_SECURITY_PROTOCOL: SASL_SSL
       KAFKA_SASL_MECHANISM: PLAIN
-      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/identity/application.properties
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/kafka-client.properties
       ZIPKIN_TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
       CONFIG_SERVER_URI: http://config-server:8888
       CONSOLE_LOG_STRUCTURED_FORMAT: logstash
       PORT: 8080
     volumes:
       - kafka-read-service:/identity:ro
+      - ./kafka-client.properties:/kafka-client.properties:ro
     ports:
       - "8082:8080"
     depends_on:

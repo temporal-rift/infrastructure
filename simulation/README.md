@@ -69,12 +69,14 @@ control-scoped caller, and participant credentials receive 403. That credential 
 scope boundary is enforced by the services. Each lane provisions its own broker, credentials and ACLs.
 The observation overlay permits the lane observer to read only that synthetic lane's game and timeline
 events and inspect Read's consumer progress. Bots and operators have no broker grants. Workbench
-mounts observer credentials read-only and reloads them after recycling. Only the redelivery fixture
-enables a separate producer identity. Keep generated credentials out of evidence and diagnostics.
+mounts observer credentials read-only and reloads them after recycling. Workbench E2E enables a
+separate injector on every lane for the entire run, including cases before and after redelivery.
+Other deployments leave it disabled. Keep generated credentials out of evidence and diagnostics.
 
 The base lane publishes no broker port. With the observation overlay, the harness connects on
 loopback and Workbench connects through the lane-specific observer address. Each observer uses
-its own group prefix, `<lane>-observer.`. Never share a login between lanes.
+its own group prefix, `<lane>-observer.`. Workbench reads the lane's `password` and `ca.pem` and derives
+the principal from the lane name. Never share credentials between lanes.
 
 ## Playing cases in sequence
 

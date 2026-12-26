@@ -25,13 +25,12 @@ services:
       - "127.0.0.1:39092:29092"
 
   kafka-secure-provision:
-    image: apache/kafka:3.7.0
+    build: ./src/main/java/io/github/temporalrift/systemtest/kafka
     environment:
       KAFKA_AUDIENCE: security
     volumes:
-      - ./scripts:/scripts:ro
+      - ./kafka-topics.properties:/kafka-topics.properties:ro
       - kafka-admin:/identity:ro
-    entrypoint: ["/bin/bash", "/scripts/provision-game-broker.sh"]
     depends_on:
       kafka-secure:
         condition: service_healthy

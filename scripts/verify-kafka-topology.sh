@@ -2,7 +2,7 @@
 set -euo pipefail
 
 documentation_file="${1:-README.md}"
-provisioning_file="${2:-scripts/provision-kafka-topics.sh}"
+provisioning_file="${2:-kafka-topics.properties}"
 
 if [[ ! -f "$documentation_file" ]]; then
   echo "Documentation file not found: $documentation_file" >&2
@@ -83,7 +83,7 @@ extract_provisioned_topics() {
         saw_end=true
         ;;
       *)
-        if "$in_topology" && [[ "$line" =~ ^[[:space:]]*\[([a-z0-9.-]+)\]= ]]; then
+        if "$in_topology" && [[ "$line" =~ ^([a-z0-9.-]+)= ]]; then
           printf '%s\n' "${BASH_REMATCH[1]}"
         fi
         ;;

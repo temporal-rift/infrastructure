@@ -186,7 +186,7 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KAFKA_SECURITY_PROTOCOL: SASL_SSL
       KAFKA_SASL_MECHANISM: PLAIN
-      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/identity/application.properties
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/kafka-client.properties
       JWT_ISSUER_URI: https://auth.e2e.test:8080/default
       ZIPKIN_TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
       CONFIG_SERVER_URI: http://config-server:8888
@@ -202,6 +202,7 @@ services:
           "paradox-resolution-timer-seconds":15}}}
     volumes:
       - kafka-game-service:/identity:ro
+      - ./kafka-client.properties:/kafka-client.properties:ro
       - e2e-tls:/certs:ro
     depends_on:
       postgres:
@@ -226,7 +227,7 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KAFKA_SECURITY_PROTOCOL: SASL_SSL
       KAFKA_SASL_MECHANISM: PLAIN
-      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/identity/application.properties
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/kafka-client.properties
       JWT_ISSUER_URI: https://auth.e2e.test:8080/default
       ZIPKIN_TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
       CONFIG_SERVER_URI: http://config-server:8888
@@ -235,6 +236,7 @@ services:
       JAVA_TOOL_OPTIONS: "-Djavax.net.ssl.trustStore=/certs/issuer-truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit"
     volumes:
       - kafka-timeline-service:/identity:ro
+      - ./kafka-client.properties:/kafka-client.properties:ro
       - e2e-tls:/certs:ro
     depends_on:
       postgres:
@@ -261,7 +263,7 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KAFKA_SECURITY_PROTOCOL: SASL_SSL
       KAFKA_SASL_MECHANISM: PLAIN
-      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/identity/application.properties
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/kafka-client.properties
       JWT_ISSUER_URI: https://auth.e2e.test:8080/default
       ZIPKIN_TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
       CONFIG_SERVER_URI: http://config-server:8888
@@ -270,6 +272,7 @@ services:
       JAVA_TOOL_OPTIONS: "-Djavax.net.ssl.trustStore=/certs/issuer-truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit"
     volumes:
       - kafka-read-service:/identity:ro
+      - ./kafka-client.properties:/kafka-client.properties:ro
       - e2e-tls:/certs:ro
     depends_on:
       postgres:
