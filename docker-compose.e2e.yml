@@ -205,7 +205,6 @@ services:
       SPRING_DATASOURCE_PASSWORD: temporal_rift
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KAFKA_SECURITY_PROTOCOL: PLAINTEXT
-      GAME_RULES_ACTIONMODE: SINGLE_SLOT
       JWT_ISSUER_URI: https://auth.e2e.test:8080/default
       ZIPKIN_TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
       CONFIG_SERVER_URI: http://config-server:8888

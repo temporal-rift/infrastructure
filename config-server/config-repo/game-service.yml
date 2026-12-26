@@ -12,11 +12,7 @@ game:
     action-round-sweep-interval: 1s
     hand-selection-sweep-interval: 1s
     reconnect-sweep-interval: 1s
-    scoring-completion-sweep-interval: 1s
-    era-saga-scores-updated-sweep-interval: 1s
   rules:
-    # Keep objective mode disabled until the coordinated gameplay rollout is ready.
-    action-mode: SINGLE_SLOT
     min-players: 3
     max-players: 5
     max-cascaded-paradoxes: 3
@@ -27,38 +23,7 @@ game:
       5: 5
     cards-per-hand: 5
     cards-per-deal: 7
-    win-score-threshold: 20
     annihilate-earliest-round: 2
-    victory:
-      weaver-chain-length: 4
-      # On: era boundaries check the score threshold and faction objectives for a winner. Off lets recording
-      # runs play the full arc to the end-of-arc ending.
-      normal-victory: true
-      eraser-annihilations: 4
-      # Table sizes whose Eraser objective or Activist streak differ from the rule, keyed by player count. Five players
-      # follow the rule (four annihilations, consecutive eras); the values are served so that every key a simulation
-      # variant may override has a baseline.
-      eraser-annihilations-by-player-count:
-        5: 4
-      activist-consecutive-eras-by-player-count:
-        5: true
-      prophet-written-resolutions: 3
-      # Table sizes whose Prophet and Revisionist objectives differ from the values on their own line, keyed by player count.
-      prophet-written-resolutions-by-player-count:
-        5: 3
-      revisionist-successful-eras: 3
-      revisionist-successful-eras-by-player-count:
-        5: 3
-      activist-consecutive-declarations: 3
-      # Off at 0: every objective needs its full steps even in the final era.
-      final-era-objective-discount: 0
-      # On: the highest total among simultaneous qualifiers wins alone; tied special endings go to objective progress.
-      score-tiebreak: true
-    standings:
-      # TOTAL ranks seats by total score. ERA_PLACEMENT places every era instead: eligible seats earn the awards
-      # below, best place first, and the game ranks by the match points they add up to.
-      format: TOTAL
-      awards: [2, 1]
     seal-max-uses-per-game: 2
     reconnect-grace-period-seconds: 30
     action-round-timer-seconds:
@@ -79,11 +44,6 @@ game:
       I: 60
       II: 30
       III: 10
-    stabilization:
-      # Off: five eras without a winner go to the highest score. On restores the Prophet and Weaver claims below.
-      faction-claims: false
-      prophet-written-resolutions: 3
-      weaver-active-chain-links: 2
     once-era-budgeted-specials:
       - ANNIHILATE
       - SEAL
@@ -92,44 +52,3 @@ game:
       - REWEAVE
       - REWRITE
     hand-deal-forced-types: []
-    scoring:
-      written-outcome-shields-annihilation: true
-      expose-requires-declared-event: true
-      annihilation-requires-consequence: true
-      # On: a declaration or Rewrite whose outcome was annihilated that era is void, neither a win nor a miss.
-      erased-outcome-voids-bets: true
-      # Off: a Mimic scores its share of a win whether or not it copied a transfer to the winning outcome.
-      mimic-requires-copied-transfer: false
-      # No exclusive-credit-groups are served, so every reason a seat earns in an era is credited. A group would
-      # list two to eight reasons of one faction, of which a seat is credited only the first it earns per era.
-      score-deltas:
-        ANNIHILATED_OUTCOME: 3
-        CORRUPTED_OPPONENT_CARD: 2
-        EVENT_RESOLVED_AS_WRITTEN: 4
-        FULFILLMENT_SUCCEEDED: 8
-        EVENT_RESOLVED_DIFFERENTLY_THAN_WRITTEN: -2
-        SECRET_OUTCOME_WON: 4
-        SECRET_OUTCOME_MISSED: -1
-        MIMIC_NEVER_TRACED: 4
-        MIMIC_CONTRIBUTED_TO_WIN: 1
-        CHAIN_LINK_ADDED: 2
-        CHAIN_COMPLETED: 10
-        CHAIN_BROKEN: -3
-        # A Thread whose event resolved with another winner; 0 turns the cost off.
-        CHAIN_LINK_MISSED: -1
-        DECLARED_OUTCOME_WON_WITH_RALLY: 6
-        DECLARED_OUTCOME_WON: 5
-        EXPOSE_SIGNATURE_REVEALED: 2
-        PARADOX_CASCADE_PENALTY: -2
-        DECLARED_OUTCOME_MISSED_WITH_RALLY: -2
-        DECLARED_OUTCOME_MISSED: -1
-        # Clearing a paradox is free; tearing time costs the detonator.
-        PARADOX_STABILIZED: 0
-        PARADOX_DETONATED: -1
-        # Reserve dial, off: a negative value charges a leading erasure that changed no winner.
-        ANNIHILATION_WASTED: 0
-        # Reserve dials, off: a positive value pays a bet that an erasure voided, once per seat and era.
-        DECLARED_OUTCOME_VOIDED: 0
-        SECRET_OUTCOME_VOIDED: 0
-        WRITTEN_OUTCOME_VOIDED: 0
-        CHAIN_LINK_VOIDED: 0

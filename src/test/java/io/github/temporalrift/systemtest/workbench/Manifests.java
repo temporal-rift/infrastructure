@@ -14,8 +14,8 @@ final class Manifests {
     static final List<String> FACTIONS = List.of("ERASERS", "PROPHETS", "REVISIONISTS", "WEAVERS", "ACTIVISTS");
     static final String BASELINE = "baseline";
     static final String CANDIDATE = "candidate";
-    /** The candidate variant: the baseline with a higher win score threshold, defined as overrides, not a bundle. */
-    static final Map<String, Number> CANDIDATE_OVERRIDES = Map.of("game.rules.win-score-threshold", 22);
+    /** The candidate variant: the baseline with a stronger grade II Push, defined as overrides, not a bundle. */
+    static final Map<String, Number> CANDIDATE_OVERRIDES = Map.of("game.rules.probability.push-shift.II", 25);
 
     static final int PARAMETER_SPACE_VERSION = 1;
     static final String RANDOM = "random";

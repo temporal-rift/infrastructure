@@ -4,8 +4,6 @@
 # "only on Failsafe failure" phase binding) — the workflow uploads the result only on failure.
 set -u
 
-# The placement-e2e profile runs the same Compose project and passes its own directory, so one run's
-# diagnostics never overwrite the other's.
 target_dir="${1:-target/e2e-diagnostics}"
 mkdir -p "$target_dir"
 

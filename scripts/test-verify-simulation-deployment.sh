@@ -57,16 +57,11 @@ game:
       amplify-multiplier:
         II: 2.0
 EOF
-  # Minimal served score rules: the validator requires the reveal-based Expose delta and
-  # rejects the retired behavior-change key. The digest writer records whatever file is
-  # here, so fixtures stay internally consistent.
   cat > "$root/config-repo/game-service.yml" <<'EOF'
 game:
   rules:
-    win-score-threshold: 20
-    scoring:
-      score-deltas:
-        EXPOSE_SIGNATURE_REVEALED: 2
+    cards-per-deal: 7
+    cards-per-hand: 5
 EOF
   echo "game: {}" > "$root/config-repo/timeline-service.yml"
   echo "game: {}" > "$root/config-repo/read-service.yml"
@@ -384,50 +379,6 @@ rm "$bundle_root/bundle/application.yml"
 SIMULATION_MANIFEST="$bundle_root/manifest.json" assert_failure_contains "retained bundle is missing" \
   run_validator "$bundle_root"
 
-# Missing reveal-based Expose score delta fails clearly, without touching the manifest
-# digests: rewrite the served file and the manifest together so only the score check fails.
-expose_missing_root="$fixtures_dir/expose-missing"
-setup_valid_deployment "$expose_missing_root"
-cat > "$expose_missing_root/config-repo/game-service.yml" <<'EOF'
-game:
-  rules:
-    scoring:
-      score-deltas:
-        CHAIN_COMPLETED: 10
-EOF
-SIMULATION_SERVICES_DIR="$expose_missing_root/services" \
-  SIMULATION_CONFIG_REPO="$expose_missing_root/config-repo" \
-  SIMULATION_CATALOG="$expose_missing_root/catalog.yml" \
-  SIMULATION_LANE="lane-a" \
-  SIMULATION_EXPERIMENT="exp-1" \
-  SIMULATION_CASE="case-1" \
-  JWT_ISSUER_URI="https://issuer.example" \
-  bash "$writer" "$expose_missing_root/manifest.json" >/dev/null
-assert_failure_contains "must supply EXPOSE_SIGNATURE_REVEALED: 2" \
-  run_validator "$expose_missing_root"
-
-# Retired behavior-change Expose key fails clearly even alongside the reveal-based key.
-expose_retired_root="$fixtures_dir/expose-retired"
-setup_valid_deployment "$expose_retired_root"
-cat > "$expose_retired_root/config-repo/game-service.yml" <<'EOF'
-game:
-  rules:
-    scoring:
-      score-deltas:
-        EXPOSE_SIGNATURE_REVEALED: 2
-        EXPOSE_CHANGED_PLAYER_BEHAVIOR: 2
-EOF
-SIMULATION_SERVICES_DIR="$expose_retired_root/services" \
-  SIMULATION_CONFIG_REPO="$expose_retired_root/config-repo" \
-  SIMULATION_CATALOG="$expose_retired_root/catalog.yml" \
-  SIMULATION_LANE="lane-a" \
-  SIMULATION_EXPERIMENT="exp-1" \
-  SIMULATION_CASE="case-1" \
-  JWT_ISSUER_URI="https://issuer.example" \
-  bash "$writer" "$expose_retired_root/manifest.json" >/dev/null
-assert_failure_contains "must not contain the retired EXPOSE_CHANGED_PLAYER_BEHAVIOR" \
-  run_validator "$expose_retired_root"
-
 # A broker-grant script without the lane observer fails clearly.
 no_observer_root="$fixtures_dir/no-observer"
 setup_valid_deployment "$no_observer_root"
@@ -476,8 +427,8 @@ expected_content="$(simulation_effective_content_digest "$digests_root/catalog.y
 rules_document="$digests_root/effective-rules.json"
 expected_rules_artifact="$(simulation_file_digest "$rules_document")"
 [[ -f "$rules_document" ]] || { echo "The writer must retain effective-rules.json beside the manifest." >&2; exit 1; }
-grep -q '"game.rules.win-score-threshold":20' "$rules_document" \
-  || { echo "The retained document must carry the served win-score-threshold." >&2; exit 1; }
+grep -q '"game.rules.cards-per-deal":7' "$rules_document" \
+  || { echo "The retained document must carry the served cards-per-deal." >&2; exit 1; }
 grep -q '"game.rules.probability.push-shift.II":20' "$rules_document" \
   || { echo "The retained document must carry the served push-shift.II." >&2; exit 1; }
 grep -q "\"effectiveRulesDigest\": \"$expected_rules\"" "$digests_root/manifest.json" \
@@ -496,14 +447,10 @@ grep -q "\"contentArtifactDigest\": \"$expected_content\"" "$digests_root/manife
 # The shared config repository resolves the values the story names, without service checkouts.
 shared_rules="$fixtures_dir/shared-effective-rules.json"
 shared_digest="$(simulation_effective_rules_document "$repo_root/config-server/config-repo" "$shared_rules")"
-grep -q '"game.rules.win-score-threshold":20' "$shared_rules" \
-  || { echo "The shared config repository must resolve win-score-threshold 20." >&2; exit 1; }
+grep -q '"game.rules.cards-per-deal":7' "$shared_rules" \
+  || { echo "The shared config repository must resolve cards-per-deal 7." >&2; exit 1; }
 grep -q '"game.rules.probability.push-shift.II":20' "$shared_rules" \
   || { echo "The shared config repository must resolve push-shift.II 20." >&2; exit 1; }
-grep -q '"game.rules.victory.normal-victory":true' "$shared_rules" \
-  || { echo "The shared config repository must resolve normal-victory true." >&2; exit 1; }
-grep -q '"game.rules.victory.score-tiebreak":true' "$shared_rules" \
-  || { echo "The shared config repository must resolve score-tiebreak true next to normal-victory." >&2; exit 1; }
 # Verify the individual consumer views, since a merged rules document can hide missing shared keys.
 "$(simulation_python)" - "$repo_root" <<'PY'
 import sys
@@ -531,7 +478,9 @@ for rules in (game, timeline):
     for key, expected in shared.items():
         assert rules[f"game.rules.{key}"] == expected, key
 
-assert game["game.rules.action-mode"] == "SINGLE_SLOT"
+    for retired in ("action-mode", "win-score-threshold", "victory", "standings", "stabilization", "scoring"):
+        prefix = f"game.rules.{retired}"
+        assert not any(key == prefix or key.startswith(prefix + ".") for key in rules), retired
 assert game["game.rules.cards-per-deal"] == 7
 assert game["game.rules.cards-per-hand"] == 5
 assert game["game.rules.hand-deal-forced-types"] == []
@@ -539,7 +488,6 @@ assert [game[f"game.rules.card-grade-weights.{grade}"] for grade in ("I", "II", 
 assert [game[f"game.rules.card-category-weights.{category}"] for category in (
     "PROBABILITY_SHIFTER", "INFORMATION", "DISRUPTION", "PARADOX"
 )] == [35, 25, 25, 15]
-assert game["game.rules.victory.weaver-chain-length"] == 4
 for retired in (
     "tapestry-absorbs-chain-conflict", "tapestry.protection", "paradox.chain-conflict",
     "paradox.fate-contradiction", "victory.weaver-chain-length", "probability.thread-shift",
@@ -549,19 +497,6 @@ PY
 [[ "$shared_digest" == "$(simulation_effective_rules_document_digest "$shared_rules")" ]] \
   || { echo "The shared config repository's canonical digest must be stable." >&2; exit 1; }
 
-# A lane override switching normal victory off stays a boolean and keeps the other victory keys.
-override_victory_root="$fixtures_dir/normal-victory-override"
-cp -r "$repo_root/config-server/config-repo" "$override_victory_root"
-sed -i 's/normal-victory: true/normal-victory: false/' "$override_victory_root/game-service.yml"
-overridden_rules="$fixtures_dir/normal-victory-override.json"
-simulation_effective_rules_document "$override_victory_root" "$overridden_rules" >/dev/null
-grep -q '"game.rules.victory.normal-victory":false' "$overridden_rules" \
-  || { echo "The normal-victory override must resolve as boolean false." >&2; exit 1; }
-grep -q '"game.rules.victory.score-tiebreak":true' "$overridden_rules" \
-  || { echo "Overriding normal-victory must keep score-tiebreak true." >&2; exit 1; }
-grep -q '"game.rules.victory.eraser-annihilations":4' "$overridden_rules" \
-  || { echo "Overriding normal-victory must keep eraser-annihilations 4." >&2; exit 1; }
-
 # A tampered effective digest fails clearly.
 sed -i "s#\"effectiveRulesDigest\": \"$expected_rules\"#\"effectiveRulesDigest\": \"$(printf '0%.0s' {1..64})\"#" "$digests_root/manifest.json"
 assert_failure_contains "effectiveRulesDigest" \
@@ -570,7 +505,7 @@ assert_failure_contains "effectiveRulesDigest" \
 # A retained document edited after manifest generation fails as MANIFEST_MISMATCH.
 edited_root="$fixtures_dir/edited-document"
 setup_valid_deployment "$edited_root"
-sed -i 's#"game.rules.win-score-threshold":20#"game.rules.win-score-threshold":21#' "$edited_root/effective-rules.json"
+sed -i 's#"game.rules.cards-per-deal":7#"game.rules.cards-per-deal":8#' "$edited_root/effective-rules.json"
 assert_failure_contains "MANIFEST_MISMATCH" \
   run_validator "$edited_root"
 
@@ -589,18 +524,14 @@ setup_valid_deployment "$order_b"
 cat > "$order_a/config-repo/game-service.yml" <<'EOF'
 game:
   rules:
-    win-score-threshold: 20
-    scoring:
-      score-deltas:
-        EXPOSE_SIGNATURE_REVEALED: 2
+    cards-per-deal: 7
+    cards-per-hand: 5
 EOF
 cat > "$order_b/config-repo/game-service.yml" <<'EOF'
 game:
   rules:
-    scoring:
-      score-deltas:
-        EXPOSE_SIGNATURE_REVEALED: 2
-    win-score-threshold: 20
+    cards-per-hand: 5
+    cards-per-deal: 7
 EOF
 for root in "$order_a" "$order_b"; do
   SIMULATION_SERVICES_DIR="$root/services" \
@@ -639,12 +570,9 @@ rm -f "$conflict_root/manifest.json" "$conflict_root/effective-rules.json"
 cat > "$conflict_root/config-repo/game-service.yml" <<'EOF'
 game:
   rules:
-    win-score-threshold: 20
+    cards-per-deal: 7
     probability:
       floor: 5
-    scoring:
-      score-deltas:
-        EXPOSE_SIGNATURE_REVEALED: 2
 EOF
 cat > "$conflict_root/config-repo/timeline-service.yml" <<'EOF'
 game:
@@ -705,7 +633,7 @@ collision_output="$(
 bundle_a="$fixtures_dir/bundle-a"
 bash "$script_dir/prepare-simulation-bundle.sh" --out "$bundle_a" >/dev/null
 [[ "$(simulation_effective_rules_digest "$bundle_a")" == "$(simulation_effective_rules_digest "$repo_root/config-server/config-repo")" ]]   || { echo "The prepared bundle must carry the baseline effective rules." >&2; exit 1; }
-for option in "--win-score-threshold 22" "--max-eras 2"; do
+for option in "--cards-per-deal 8" "--max-eras 2"; do
   # shellcheck disable=SC2086
   assert_failure_contains "Unknown argument"     bash "$script_dir/prepare-simulation-bundle.sh" --out "$fixtures_dir/bundle-c" $option
 done
@@ -732,7 +660,7 @@ assert_failure_contains "lane lane-a: rules-document" \
   workbench_lane_rules_document lane-a "$provision_path" "$container_path" "$provision_digest"
 
 setup_valid_deployment "$provision_root"
-sed -i 's#"game.rules.win-score-threshold":20#"game.rules.win-score-threshold":21#' "$provision_path"
+sed -i 's#"game.rules.cards-per-deal":7#"game.rules.cards-per-deal":8#' "$provision_path"
 assert_failure_contains "lane lane-a: rules-document" \
   workbench_lane_rules_document lane-a "$provision_path" "$container_path" "$provision_digest"
 
