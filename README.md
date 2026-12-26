@@ -68,9 +68,12 @@ topic (30 days — long enough to investigate a parked poison message). The scri
 topic that already exists with a different value is reconciled rather than left as-is. CI validates this table against
 the provisioner in both directions, so adding or removing a topic requires updating both declarations.
 
-Only the authenticated stack provisions the restricted round topics and their dead-letter topics. Plaintext
-stacks pin new games to single-slot mode and skip those topics even if a client creates them. Keep automatic
-topic creation disabled and never attach databases with two-slot games or pending private records to these stacks.
+Only the authenticated stack provisions the restricted round topics and their dead-letter topics.
+Do not run games or replay pending records on unauthenticated brokers. The current Game Service always
+uses two slots. Missing topics prevent delivery, and manually creating them exposes private records to
+other broker clients. Keep automatic topic creation disabled. The standalone secure broker does not
+connect the application stacks automatically. Gameplay requires authenticated service connections and
+verified reader permissions before activation.
 Recover restricted events from the original source stream within its seven-day retention window. After that
 window, the remaining 30-day dead-letter copy is for diagnosis only. Generic replay rejects both restricted
 streams because a parked copy cannot prove that game-service produced it.
@@ -617,8 +620,8 @@ suite instead shows decisions depend only on participant views by reproducing di
   bot identities;
 - N lanes (`temporal-rift-sim-wbe2e-<n>`, default 2), each `compose.yml` + `compose.simulation.yml` +
   `compose.simulation-observer.yml`, every one serving the `baseline` configuration bundle
-  (`scripts/prepare-simulation-bundle.sh` copies it verbatim; the harness defines the `candidate` variant as a win
-  score threshold 22 override of the baseline rules). Each lane manifest
+  (`scripts/prepare-simulation-bundle.sh` copies it verbatim and the `candidate` variant changes
+  `game.rules.probability.push-shift.II` from 20 to 25). Each lane manifest
   records its bundle's `effectiveRulesDigest`, `rulesArtifactDigest` and `effectiveContentDigest`, and retains the
   canonical `effective-rules.json` beside it;
 - an ordinary deployment (`temporal-rift-wbe2e-ordinary`) of game-service, timeline-service and read-service without
