@@ -15,6 +15,13 @@ name: temporal-rift-secure
 services:
   kafka-secure:
     image: apache/kafka:3.7.0
+    command:
+      - /bin/bash
+      - -ec
+      - |
+        controller_key=$$(cat /proc/sys/kernel/random/uuid)
+        export KAFKA_LISTENER_NAME_CONTROLLER_PLAIN_SASL_JAAS_CONFIG="org.apache.kafka.common.security.plain.PlainLoginModule required username=\"controller\" password=\"$$controller_key\" user_controller=\"$$controller_key\";"
+        exec /etc/kafka/docker/run
     environment:
       CLUSTER_ID: b2VjdXJlLWRlbW8tY2x1c3Rlcg
       KAFKA_NODE_ID: 1
@@ -23,7 +30,8 @@ services:
       KAFKA_ADVERTISED_LISTENERS: SASL_PLAINTEXT://kafka-secure:9092,SASL_PLAINTEXT_HOST://localhost:39092
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_INTER_BROKER_LISTENER_NAME: SASL_PLAINTEXT
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,SASL_PLAINTEXT:SASL_PLAINTEXT,SASL_PLAINTEXT_HOST:SASL_PLAINTEXT
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:SASL_PLAINTEXT,SASL_PLAINTEXT:SASL_PLAINTEXT,SASL_PLAINTEXT_HOST:SASL_PLAINTEXT
+      KAFKA_SASL_MECHANISM_CONTROLLER_PROTOCOL: PLAIN
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-secure:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
@@ -63,12 +71,7 @@ services:
       # Authorization: deny by default, ACLs granted explicitly below by provision-kafka-acls.sh.
       KAFKA_AUTHORIZER_CLASS_NAME: org.apache.kafka.metadata.authorizer.StandardAuthorizer
       KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND: "false"
-      # User:ANONYMOUS is the principal on the plaintext, host-unpublished CONTROLLER listener used
-      # for this single-node broker's own controller-quorum registration — it must be a super user
-      # or the broker cannot even register itself with its own controller. It grants nothing to an
-      # external client: SASL_PLAINTEXT listeners require a successful SASL handshake before any
-      # request is processed, so no client-facing connection can present as ANONYMOUS.
-      KAFKA_SUPER_USERS: User:admin;User:ANONYMOUS
+      KAFKA_SUPER_USERS: User:admin;User:controller
     ports:
       - "39092:39092"
     volumes:
@@ -94,6 +97,7 @@ services:
         /scripts/provision-kafka-topics.sh kafka-secure:9092 /scripts/kafka-admin-client.properties
         /scripts/provision-kafka-acls.sh kafka-secure:9092 /scripts/kafka-admin-client.properties
         /bin/bash /scripts/provision-kafka-simulation-acls.sh kafka-secure:9092 /scripts/kafka-admin-client.properties
+        PATH="/opt/kafka/bin:$$PATH" /bin/bash /scripts/verify-timeline-readers.sh kafka-secure:9092 /scripts/kafka-admin-client.properties sim-lane-observer
     depends_on:
       kafka-secure:
         condition: service_healthy

@@ -83,8 +83,12 @@ retention window and preserves the event's `occurredAt` header. The command conf
 Verify that the destination consumer processed them before the window elapses. If it did not, replay again once it
 recovers, while the original records are still available in the dead-letter topic.
 
-Local development stays plaintext with no broker authentication or authorization by design — that friction has no
-place in an inner dev loop. `compose.secure.yml` is a wholly separate, standalone Compose stack (own broker, own
+Only Game and Read may consume `timeline.events` in real games. The topic can contain private choices.
+The controller and broker administrator are privileged infrastructure identities. Never share them with
+application clients. The standalone security fixture uses synthetic records only, so it also grants one
+observer read access within its isolated broker. Never reuse that grant on a real-game broker.
+
+`compose.secure.yml` is a wholly separate, standalone Compose stack (own broker, own
 ports, own project name `temporal-rift-secure`) that demonstrates the authenticated, least-privilege topology
 intended for any environment outside local development: SASL/PLAIN authentication and a deny-by-default KRaft
 `StandardAuthorizer`, with `scripts/provision-kafka-acls.sh` granting each service identity only the topics and
