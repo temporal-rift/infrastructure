@@ -14,6 +14,9 @@ grant metrics --operation Describe --cluster
 extra=()
 case "${KAFKA_AUDIENCE:-game}" in
   game) ;;
+  security)
+    bash /scripts/provision-kafka-simulation-acls.sh "${broker[@]}" sim-lane
+    extra=(sim-lane-observer) ;;
   simulation)
     [[ ${SIMULATION_LANE:-} =~ ^[a-z0-9-]+$ ]] || exit 1
     bash /scripts/provision-kafka-simulation-acls.sh "${broker[@]}" "$SIMULATION_LANE"

@@ -24,11 +24,14 @@ public final class E2eKafka {
         } catch (IOException e) {
             throw new UncheckedIOException("Missing Kafka test identity", e);
         }
-        if (!"SASL_PLAINTEXT".equals(properties.getProperty("security.protocol"))
+        if (!"SASL_SSL".equals(properties.getProperty("security.protocol"))
                 || !"PLAIN".equals(properties.getProperty("sasl.mechanism"))
                 || properties.getProperty("sasl.jaas.config", "").isBlank()) {
             throw new IllegalStateException("Incomplete Kafka test identity");
         }
+        properties.setProperty(
+                "ssl.truststore.location", path.resolveSibling("ca.pem").toString());
+        properties.setProperty("ssl.endpoint.identification.algorithm", "https");
         return properties;
     }
 }

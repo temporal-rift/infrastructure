@@ -175,7 +175,7 @@ class TopicAccessControlIT {
 
     @Test
     void observerCanReadPublicEventsButNeitherReceiptTopic() throws Exception {
-        var observer = SecureKafka.clientProperties("sim-lane-observer", "sim-lane-observer-local-demo-secret");
+        var observer = SecureKafka.clientProperties("observer");
         var message = UUID.randomUUID().toString();
         try (var producer = producerFor(SecureKafka.gameServiceProperties())) {
             producer.send(new ProducerRecord<>("game.events", "game-id", message))

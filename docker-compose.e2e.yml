@@ -184,7 +184,7 @@ services:
       SPRING_DATASOURCE_USERNAME: temporal_rift
       SPRING_DATASOURCE_PASSWORD: temporal_rift
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      KAFKA_SECURITY_PROTOCOL: SASL_PLAINTEXT
+      KAFKA_SECURITY_PROTOCOL: SASL_SSL
       KAFKA_SASL_MECHANISM: PLAIN
       SPRING_CONFIG_ADDITIONAL_LOCATION: file:/identity/application.properties
       JWT_ISSUER_URI: https://auth.e2e.test:8080/default
@@ -224,7 +224,7 @@ services:
       SPRING_DATASOURCE_USERNAME: temporal_rift
       SPRING_DATASOURCE_PASSWORD: temporal_rift
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      KAFKA_SECURITY_PROTOCOL: SASL_PLAINTEXT
+      KAFKA_SECURITY_PROTOCOL: SASL_SSL
       KAFKA_SASL_MECHANISM: PLAIN
       SPRING_CONFIG_ADDITIONAL_LOCATION: file:/identity/application.properties
       JWT_ISSUER_URI: https://auth.e2e.test:8080/default
@@ -259,7 +259,7 @@ services:
       SPRING_DATASOURCE_USERNAME: temporal_rift
       SPRING_DATASOURCE_PASSWORD: temporal_rift
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      KAFKA_SECURITY_PROTOCOL: SASL_PLAINTEXT
+      KAFKA_SECURITY_PROTOCOL: SASL_SSL
       KAFKA_SASL_MECHANISM: PLAIN
       SPRING_CONFIG_ADDITIONAL_LOCATION: file:/identity/application.properties
       JWT_ISSUER_URI: https://auth.e2e.test:8080/default

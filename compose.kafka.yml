@@ -6,6 +6,7 @@ services:
     entrypoint: ["/bin/bash", "/init.sh"]
     volumes:
       - ./scripts/init-kafka-identities.sh:/init.sh:ro
+      - ./scripts/init-kafka-tls.sh:/tls.sh:ro
       - kafka-broker:/identities/broker
       - kafka-admin:/identities/admin
       - kafka-metrics:/identities/metrics
@@ -15,6 +16,13 @@ services:
 
   kafka:
     image: apache/kafka:3.7.0
+    command:
+      - /bin/bash
+      - -ec
+      - |
+        export KAFKA_SSL_KEYSTORE_PASSWORD=$$(cat /broker/tls-password)
+        export KAFKA_SSL_KEY_PASSWORD="$$KAFKA_SSL_KEYSTORE_PASSWORD"
+        exec /etc/kafka/docker/run
     environment:
       CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
       KAFKA_NODE_ID: 1
@@ -23,7 +31,12 @@ services:
       KAFKA_ADVERTISED_LISTENERS: CLIENT://kafka:9092,HOST://localhost:9092
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_INTER_BROKER_LISTENER_NAME: CLIENT
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:SASL_PLAINTEXT,CLIENT:SASL_PLAINTEXT,HOST:SASL_PLAINTEXT
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:SASL_SSL,CLIENT:SASL_SSL,HOST:SASL_SSL
+      KAFKA_SSL_KEYSTORE_TYPE: PKCS12
+      KAFKA_SSL_KEYSTORE_LOCATION: /broker/server.p12
+      KAFKA_SSL_TRUSTSTORE_TYPE: PEM
+      KAFKA_SSL_TRUSTSTORE_LOCATION: /broker/ca.pem
+      KAFKA_SSL_ENDPOINT_IDENTIFICATION_ALGORITHM: https
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1

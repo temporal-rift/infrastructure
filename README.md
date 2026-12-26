@@ -71,8 +71,10 @@ the provisioner in both directions, so adding or removing a topic requires updat
 Every playable stack provisions the private round topics and their dead-letter topics. Compose generates
 a separate identity per service and project. Only the broker and provisioner mount the administrative
 credentials. Startup requires successful provisioning and a check of the effective timeline readers.
-Keep automatic topic creation disabled. SASL/PLAIN authenticates these isolated development networks
-without encrypting the traffic. Do not expose the listeners to untrusted networks.
+All client, replication and controller connections use SASL_SSL with hostname verification.
+The initializer creates a project CA in memory and signs the broker certificate for the advertised
+hostnames. Only the broker volume retains the server key. Clients receive the public CA certificate
+and their own login. Recreate disposable broker volumes before certificate expiry.
 Recover restricted events from the original source stream within its seven-day retention window. After that
 window, the remaining 30-day dead-letter copy is for diagnosis only. Generic replay rejects both restricted
 streams because a parked copy cannot prove that game-service produced it.
@@ -101,10 +103,9 @@ docker compose -f compose.secure.yml up --build --wait
 The `security-e2e` Maven profile (`mvn verify -Psecurity-e2e`, from this repository) boots that stack and proves
 it automatically: an identity's authorized produce/consume succeeds, an identity's attempt outside its granted set
 fails with `TopicAuthorizationException`, that denial is recorded in the broker's own `kafka-authorizer.log`
-naming the principal and resource, and every topic's retention matches its documented class. The SASL/PLAIN
-credentials in `compose.secure.yml` are local/CI-only demo values that exist only in that file — a real deployment
-outside local development would source real credentials from a secrets manager and very likely add TLS
-(`SASL_SSL`) underneath, both intentionally out of scope for this demonstration.
+naming the principal and resource, and every topic's retention matches its documented class.
+The fixture uses the same TLS provisioning as the application stacks. Generated test client
+credentials and trust material stay outside version control and diagnostic uploads.
 
 ### Erasing one player's data
 
