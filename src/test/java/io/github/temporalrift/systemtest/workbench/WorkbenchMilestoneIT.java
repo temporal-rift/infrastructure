@@ -905,11 +905,12 @@ class WorkbenchMilestoneIT {
 
         var duplicators = new ArrayList<KafkaDuplicator>();
         String runId;
-        try (AutoCloseable _ = () -> {
+        AutoCloseable cleanup = () -> {
             for (var duplicator : duplicators) {
                 duplicator.close();
             }
-        }) {
+        };
+        try (cleanup) {
             deployment.lanes().forEach(lane -> duplicators.add(new KafkaDuplicator(lane)));
             runId = designer.startRun(experiment.path("experimentId").asString(), UUID.randomUUID())
                     .path("runId")
