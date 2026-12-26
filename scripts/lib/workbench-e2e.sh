@@ -42,10 +42,9 @@ workbench_e2e_mint() {
     | sed -n 's/.*"access_token" *: *"\([^"]*\)".*/\1/p'
 }
 
-# The simulation-workbench revision that closes each lane case on read-service as well as game-service and
-# timeline-service. The workbench image is built from the sibling checkout, so an older checkout provisions cleanly
-# and then never closes a case's context on read-service.
-workbench_e2e_min_workbench_revision="f7270ae0efab4964ec0f634590244bd35e615cbd"
+# The Workbench image must load each lane's observer login and trust its broker CA.
+# Reject older checkouts before provisioning so a case cannot start without a working observer.
+workbench_e2e_min_workbench_revision="0c689bc577211e04ec441c728ef3b4dd5901d8bc"
 
 # Succeeds when the workbench checkout contains the minimum revision; otherwise prints why to stderr and fails.
 # Usage: workbench_e2e_require_workbench_revision <checkout-dir>
@@ -54,7 +53,7 @@ workbench_e2e_require_workbench_revision() {
   git -C "$dir" rev-parse --git-dir > /dev/null 2>&1 \
     || { echo "$dir is not a git checkout, so its revision cannot be checked against $short." >&2; return 1; }
   git -C "$dir" cat-file -e "${workbench_e2e_min_workbench_revision}^{commit}" 2> /dev/null \
-    || { echo "the simulation-workbench checkout at $dir does not contain revision $short, which closes each case on read-service; fetch it (a shallow clone may need to be deepened)." >&2; return 1; }
+    || { echo "simulation-workbench does not contain revision $short for per-lane Kafka TLS. Fetch it or deepen the clone." >&2; return 1; }
   git -C "$dir" merge-base --is-ancestor "$workbench_e2e_min_workbench_revision" HEAD 2> /dev/null \
-    || { echo "the simulation-workbench checkout at $dir predates revision $short, which closes each case on read-service; update it." >&2; return 1; }
+    || { echo "simulation-workbench predates revision $short for per-lane Kafka TLS. Update the checkout." >&2; return 1; }
 }
