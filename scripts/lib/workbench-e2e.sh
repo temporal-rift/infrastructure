@@ -44,7 +44,7 @@ workbench_e2e_mint() {
 
 # The Workbench image must derive the observer principal from its lane and load the raw password.
 # Reject older checkouts before provisioning so a case cannot start without a working observer.
-workbench_e2e_min_workbench_revision="147aa2ca535a89831e3d375d0231864d70c84b6d"
+workbench_e2e_min_workbench_revision="886abfe70a94959a53d8e0c949a5070d3b11988c"
 
 # Succeeds when the workbench checkout contains the minimum revision; otherwise prints why to stderr and fails.
 # Usage: workbench_e2e_require_workbench_revision <checkout-dir>

@@ -40,7 +40,7 @@ EOF
 }
 
 # A complete, internally consistent fixture lane. The lane overlay and the
-# broker-grant script under test are the real repository artifacts, not copies.
+# broker policy under test are the real repository artifacts, not copies.
 setup_valid_deployment() {
   local root="$1"
   write_pom "$root/services/game-service"
@@ -66,6 +66,11 @@ EOF
   echo "game: {}" > "$root/config-repo/timeline-service.yml"
   echo "game: {}" > "$root/config-repo/read-service.yml"
   echo "events: []" > "$root/catalog.yml"
+  write_fixture_manifest "$root"
+}
+
+write_fixture_manifest() {
+  local root="$1"
   SIMULATION_SERVICES_DIR="$root/services" \
     SIMULATION_CONFIG_REPO="$root/config-repo" \
     SIMULATION_CATALOG="$root/catalog.yml" \
@@ -494,52 +499,35 @@ rm "$missing_document_root/effective-rules.json"
 assert_failure_contains "effective rules document not found" \
   run_validator "$missing_document_root"
 
-# Two bundles with the same values in a different key order share one effective rules digest.
-order_a="$fixtures_dir/order-a"
-order_b="$fixtures_dir/order-b"
-setup_valid_deployment "$order_a"
-setup_valid_deployment "$order_b"
-cat > "$order_a/config-repo/game-service.yml" <<'EOF'
-game:
-  rules:
-    cards-per-deal: 7
-    cards-per-hand: 5
-EOF
-cat > "$order_b/config-repo/game-service.yml" <<'EOF'
-game:
-  rules:
-    cards-per-hand: 5
-    cards-per-deal: 7
-EOF
-for root in "$order_a" "$order_b"; do
-  SIMULATION_SERVICES_DIR="$root/services" \
-    SIMULATION_CONFIG_REPO="$root/config-repo" \
-    SIMULATION_CATALOG="$root/catalog.yml" \
-    SIMULATION_LANE="lane-a" \
-    SIMULATION_EXPERIMENT="exp-1" \
-    SIMULATION_CASE="case-1" \
-    JWT_ISSUER_URI="https://issuer.example" \
-    bash "$writer" "$root/manifest.json" >/dev/null
-done
-[[ "$(grep -o '"effectiveRulesDigest": "[^"]*"' "$order_a/manifest.json")" \
-  == "$(grep -o '"effectiveRulesDigest": "[^"]*"' "$order_b/manifest.json")" ]] \
-  || { echo "Key order must not change the effective rules digest." >&2; exit 1; }
+# Key order and numeric spelling must preserve the baseline rules digest.
+assert_same_rules() {
+  local root="$1" change="$2"
+  write_fixture_manifest "$root"
+  grep -Fq "\"effectiveRulesDigest\": \"$expected_rules\"" "$root/manifest.json" \
+    || { echo "$change must not change the effective rules digest." >&2; exit 1; }
+}
 
-# Number spelling (2.0 vs 2) must not change the effective rules digest either.
+order_root="$fixtures_dir/reordered"
+setup_valid_deployment "$order_root"
+"$(simulation_python)" - "$order_root/config-repo/game-service.yml" <<'PY'
+from pathlib import Path
+import sys
+import yaml
+
+path = Path(sys.argv[1])
+config = yaml.safe_load(path.read_text())
+rules = config["game"]["rules"]
+assert len(rules) >= 2
+config["game"]["rules"] = dict(reversed(list(rules.items())))
+path.write_text(yaml.safe_dump(config, sort_keys=False))
+PY
+assert_same_rules "$order_root" "Key order"
+
 spelling_root="$fixtures_dir/spelling"
 setup_valid_deployment "$spelling_root"
 sed -i 's/^        II: 2.0$/        II: 2/' "$spelling_root/config-repo/application.yml"
-SIMULATION_SERVICES_DIR="$spelling_root/services" \
-  SIMULATION_CONFIG_REPO="$spelling_root/config-repo" \
-  SIMULATION_CATALOG="$spelling_root/catalog.yml" \
-  SIMULATION_LANE="lane-a" \
-  SIMULATION_EXPERIMENT="exp-1" \
-  SIMULATION_CASE="case-1" \
-  JWT_ISSUER_URI="https://issuer.example" \
-  bash "$writer" "$spelling_root/manifest.json" >/dev/null
-[[ "$(grep -o '"effectiveRulesDigest": "[^"]*"' "$order_a/manifest.json")" \
-  == "$(grep -o '"effectiveRulesDigest": "[^"]*"' "$spelling_root/manifest.json")" ]] \
-  || { echo "Number spelling must not change the effective rules digest." >&2; exit 1; }
+assert_same_rules "$spelling_root" "Number spelling"
+
 
 # A service disagreement fails with RULES_CONFLICT and writes no manifest.
 conflict_root="$fixtures_dir/conflict"
@@ -548,7 +536,6 @@ rm -f "$conflict_root/manifest.json" "$conflict_root/effective-rules.json"
 cat > "$conflict_root/config-repo/game-service.yml" <<'EOF'
 game:
   rules:
-    cards-per-deal: 7
     probability:
       floor: 5
 EOF
