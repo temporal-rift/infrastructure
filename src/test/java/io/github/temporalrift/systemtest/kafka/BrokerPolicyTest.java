@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -78,7 +79,7 @@ class BrokerPolicyTest {
 
         verify(admin).createTopics(anyCollection());
         verify(admin).createAcls(policy.grants());
-        verify(admin, org.mockito.Mockito.times(2)).incrementalAlterConfigs(anyMap());
+        verify(admin, times(2)).incrementalAlterConfigs(anyMap());
     }
 
     @Test

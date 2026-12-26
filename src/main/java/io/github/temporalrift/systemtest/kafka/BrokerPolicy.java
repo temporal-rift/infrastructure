@@ -78,7 +78,6 @@ record BrokerPolicy(Map<String, String> retention, Set<AclBinding> grants) {
         switch (audience) {
             case "game" -> {
                 // Playable brokers never grant fixture access.
-                return;
             }
             case "e2e" -> {
                 grants.add(topic(TIMELINE_EVENTS, "e2e-observer", READ));

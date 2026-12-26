@@ -905,7 +905,7 @@ class WorkbenchMilestoneIT {
 
         var duplicators = new ArrayList<KafkaDuplicator>();
         String runId;
-        try (AutoCloseable cleanup = () -> {
+        try (AutoCloseable _ = () -> {
             for (var duplicator : duplicators) {
                 duplicator.close();
             }
