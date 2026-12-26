@@ -60,6 +60,7 @@ jobs:
 
       - name: Validate the simulation lane scripts
         run: |
+          bash scripts/test-verify-timeline-readers.sh
           bash scripts/test-verify-simulation-deployment.sh
           bash scripts/test-check-simulation-readiness.sh
           bash scripts/test-workbench-e2e-scripts.sh

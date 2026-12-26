@@ -3,7 +3,7 @@ name: temporal-rift-secure
 # Demonstrates and proves the authenticated, least-privilege-authorized broker topology intended
 # for any environment outside local development (see infrastructure#38 and
 # the internal design rationale). This is a wholly separate, standalone stack — its own broker, its own
-# ports, its own Compose project name — never merged into the plaintext local dev compose.yml or
+# ports, its own Compose project name — never merged into the local dev compose.yml or
 # the existing compose.e2e.yml system-e2e stack, so neither is affected by anything here.
 #
 # SASL/PLAIN with a static, checked-in JAAS credential map is a deliberate choice for this

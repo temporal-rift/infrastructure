@@ -22,17 +22,15 @@ name: temporal-rift-browser-e2e
 services:
   # --- Init layer: one-shot, must complete before the system under test starts ---
 
+  kafka-identities:
+    extends:
+      file: compose.kafka.yml
+      service: kafka-identities
+
   kafka-topics:
-    image: apache/kafka:3.7.0
-    volumes:
-      - ./scripts/provision-kafka-topics.sh:/scripts/provision-kafka-topics.sh:ro
-    entrypoint:
-      - /bin/bash
-      - /scripts/provision-kafka-topics.sh
-      - kafka:9092
-    depends_on:
-      kafka:
-        condition: service_healthy
+    extends:
+      file: compose.kafka.yml
+      service: kafka-topics
 
   # PKI only -- see README.md for why this is deliberately not combined with manifest generation
   # or readiness verification (different, unrelated responsibilities).
@@ -127,27 +125,9 @@ services:
       retries: 12
 
   kafka:
-    image: apache/kafka:3.7.0
-    environment:
-      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
-      KAFKA_NODE_ID: 1
-      KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
-      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
-      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
-    healthcheck:
-      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
-      interval: 10s
-      timeout: 10s
-      retries: 12
+    extends:
+      file: compose.kafka.yml
+      service: kafka
 
   config-server:
     # Named so browser-e2e/docker-bake.hcl can prebuild it (CI does); `up --build` still builds it
@@ -204,7 +184,9 @@ services:
       SPRING_DATASOURCE_USERNAME: temporal_rift
       SPRING_DATASOURCE_PASSWORD: temporal_rift
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      KAFKA_SECURITY_PROTOCOL: PLAINTEXT
+      KAFKA_SECURITY_PROTOCOL: SASL_PLAINTEXT
+      KAFKA_SASL_MECHANISM: PLAIN
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/identity/application.properties
       JWT_ISSUER_URI: https://auth.e2e.test:8080/default
       ZIPKIN_TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
       CONFIG_SERVER_URI: http://config-server:8888
@@ -219,6 +201,7 @@ services:
           "hand-selection-timer-seconds":15,
           "paradox-resolution-timer-seconds":15}}}
     volumes:
+      - kafka-game-service:/identity:ro
       - e2e-tls:/certs:ro
     depends_on:
       postgres:
@@ -241,7 +224,9 @@ services:
       SPRING_DATASOURCE_USERNAME: temporal_rift
       SPRING_DATASOURCE_PASSWORD: temporal_rift
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      KAFKA_SECURITY_PROTOCOL: PLAINTEXT
+      KAFKA_SECURITY_PROTOCOL: SASL_PLAINTEXT
+      KAFKA_SASL_MECHANISM: PLAIN
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/identity/application.properties
       JWT_ISSUER_URI: https://auth.e2e.test:8080/default
       ZIPKIN_TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
       CONFIG_SERVER_URI: http://config-server:8888
@@ -249,6 +234,7 @@ services:
       PORT: 8080
       JAVA_TOOL_OPTIONS: "-Djavax.net.ssl.trustStore=/certs/issuer-truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit"
     volumes:
+      - kafka-timeline-service:/identity:ro
       - e2e-tls:/certs:ro
     depends_on:
       postgres:
@@ -273,7 +259,9 @@ services:
       SPRING_DATASOURCE_USERNAME: temporal_rift
       SPRING_DATASOURCE_PASSWORD: temporal_rift
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      KAFKA_SECURITY_PROTOCOL: PLAINTEXT
+      KAFKA_SECURITY_PROTOCOL: SASL_PLAINTEXT
+      KAFKA_SASL_MECHANISM: PLAIN
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/identity/application.properties
       JWT_ISSUER_URI: https://auth.e2e.test:8080/default
       ZIPKIN_TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
       CONFIG_SERVER_URI: http://config-server:8888
@@ -281,6 +269,7 @@ services:
       PORT: 8080
       JAVA_TOOL_OPTIONS: "-Djavax.net.ssl.trustStore=/certs/issuer-truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit"
     volumes:
+      - kafka-read-service:/identity:ro
       - e2e-tls:/certs:ro
     depends_on:
       postgres:
@@ -383,6 +372,12 @@ services:
         condition: service_completed_successfully
 
 volumes:
+  kafka-broker:
+  kafka-admin:
+  kafka-metrics:
+  kafka-game-service:
+  kafka-timeline-service:
+  kafka-read-service:
   e2e-tls:
   e2e-web-client-dist:
 

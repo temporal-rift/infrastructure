@@ -68,12 +68,11 @@ topic (30 days — long enough to investigate a parked poison message). The scri
 topic that already exists with a different value is reconciled rather than left as-is. CI validates this table against
 the provisioner in both directions, so adding or removing a topic requires updating both declarations.
 
-Only the authenticated stack provisions the restricted round topics and their dead-letter topics.
-Do not run games or replay pending records on unauthenticated brokers. The current Game Service always
-uses two slots. Missing topics prevent delivery, and manually creating them exposes private records to
-other broker clients. Keep automatic topic creation disabled. The standalone secure broker does not
-connect the application stacks automatically. Gameplay requires authenticated service connections and
-verified reader permissions before activation.
+Every playable stack provisions the private round topics and their dead-letter topics. Compose generates
+a separate identity per service and project. Only the broker and provisioner mount the administrative
+credentials. Startup requires successful provisioning and a check of the effective timeline readers.
+Keep automatic topic creation disabled. SASL/PLAIN authenticates these isolated development networks
+without encrypting the traffic. Do not expose the listeners to untrusted networks.
 Recover restricted events from the original source stream within its seven-day retention window. After that
 window, the remaining 30-day dead-letter copy is for diagnosis only. Generic replay rejects both restricted
 streams because a parked copy cannot prove that game-service produced it.
@@ -455,10 +454,9 @@ scoped to the task-owned `temporal-rift-sim-<lane>` project with lane/experiment
 labels, and only the lane's service ports are published on loopback. Bots use the normal
 authenticated participant APIs with deterministic per-seat identities; only the
 operator reaches the control operations, and a separate observer reads that lane's
-event topics with independent credentials after joining the lane network (the lane
-publishes no broker host ports; see `simulation/README.md`). Cross-lane broker
-access is impossible by construction: each lane project starts its own
-single-tenant plaintext broker, topics, and volumes.
+event topics with independent credentials. Each project provisions an isolated broker.
+Only the observation overlay publishes a loopback port for the test harness.
+See `simulation/README.md` for the lane permissions.
 
 Each lane deployment writes an immutable manifest (`simulation/lanes/<lane>/`) recording
 service revisions, adopted contract versions, the canonical effective rules document and its

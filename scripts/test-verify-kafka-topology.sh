@@ -56,6 +56,9 @@ matching_documentation="$fixtures_dir/matching.md"
 matching_provisioning="$fixtures_dir/matching.sh"
 write_documentation "$matching_documentation" game.events game.commands
 write_provisioning "$matching_provisioning" game.events game.commands
+sed 's/$/\r/' "$matching_documentation" > "$fixtures_dir/windows.md"
+sed 's/$/\r/' "$matching_provisioning" > "$fixtures_dir/windows.sh"
+"$validator" "$fixtures_dir/windows.md" "$fixtures_dir/windows.sh" >/dev/null
 "$validator" "$matching_documentation" "$matching_provisioning"
 
 missing_provisioning_documentation="$fixtures_dir/missing-provisioning.md"

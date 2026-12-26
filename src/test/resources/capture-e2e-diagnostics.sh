@@ -56,5 +56,5 @@ docker compose -p temporal-rift-e2e -f compose.yml -f src/test/resources/compose
 # Direct proof of consumer lag (unconsumed messages sitting on the broker) versus the message
 # never having been produced at all -- LOG-END-OFFSET vs CURRENT-OFFSET per partition/group.
 docker compose -p temporal-rift-e2e -f compose.yml -f src/test/resources/compose.e2e.yml \
-  exec -T kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --all-groups --describe \
+  exec -T kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --command-config /identity/client.properties --all-groups --describe \
   >"$target_dir/kafka-consumer-group-lag.txt" 2>&1 || true

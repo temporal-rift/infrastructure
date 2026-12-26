@@ -66,22 +66,15 @@ Bots cannot reach operator endpoints, observer artifacts, or other players'
 credentials; each bot uses only its own participant identity. Control operations exist
 only in lane deployments: ordinary deployments answer them with 404 even for a
 control-scoped caller, and participant credentials receive 403. That credential and
-scope boundary is enforced by the services. The broker boundary is structural: each
-lane project starts its own single-tenant broker, topics, and volumes, so cross-lane
-broker access is impossible by construction. The per-role grant table the lane
-observer is limited to — read-only consumption of that lane's `game.events` and
-`timeline.events` with an independent consumer group, and no broker grants for bots
-or the operator — is defined in `scripts/provision-kafka-simulation-acls.sh` and
-checked by `verify-simulation-deployment.sh` as a contract; it is enforced by the
-broker only on a hardened lane deployment running an authorizer, which the delivered
-plaintext lane topology does not start.
+scope boundary is enforced by the services. Each lane provisions its own broker, credentials and ACLs.
+The observation overlay permits the lane observer to read only that synthetic lane's game and timeline
+events and inspect Read's consumer progress. Bots and operators have no broker grants. Workbench
+mounts observer credentials read-only and reloads them after recycling. Only the redelivery fixture
+enables a separate producer identity. Keep generated credentials out of evidence and diagnostics.
 
-The lane publishes no broker host ports, so the observer joins the lane network
-explicitly, for example as an additional service in the lane project or with:
-
-```bash
-docker run --network temporal-rift-sim-$SIMULATION_LANE_default <observer-image>
-```
+The base lane publishes no broker port. With the observation overlay, the harness connects on
+loopback and Workbench connects through the lane-specific observer address. Each observer uses
+its own group prefix, `<lane>-observer.`. Never share a login between lanes.
 
 ## Playing cases in sequence
 

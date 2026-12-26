@@ -5,15 +5,9 @@
 # that enforces authorization (deny-by-default authorizer with per-identity credentials),
 # after the broker is healthy and before services or the observer attach:
 #
-#   /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list >/dev/null 2>&1
 #   bash scripts/provision-kafka-simulation-acls.sh kafka:9092 /path/to/admin.properties <lane>
 #
-# The delivered lane topology does not apply it at startup: each lane project starts its own
-# single-tenant plaintext broker, topics, and volumes, so cross-lane broker access is
-# impossible by construction and the lane network carries only lane members. Run this script
-# when the lane broker is hardened with an authorizer; until then the observer boundary
-# inside the lane network is the documented observer-only consumer role, not broker
-# enforcement.
+# The observed lane applies these grants before startup. The broker rejects unauthenticated clients.
 #
 # Roles and their broker access:
 #   game-service, timeline-service, read-service  Same topic and group grants as the

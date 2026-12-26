@@ -25,6 +25,7 @@ extract_documented_topics() {
   local line
 
   while IFS= read -r line || [[ -n "$line" ]]; do
+    line=${line%$'\r'}
     case "$line" in
       '<!-- kafka-topology:start -->')
         if "$saw_start"; then
@@ -63,6 +64,7 @@ extract_provisioned_topics() {
   local line
 
   while IFS= read -r line || [[ -n "$line" ]]; do
+    line=${line%$'\r'}
     case "$line" in
       '# kafka-topology:start')
         if "$saw_start"; then

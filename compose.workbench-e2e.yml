@@ -87,12 +87,15 @@ services:
       SPRING_DATASOURCE_USERNAME: workbench
       SPRING_DATASOURCE_PASSWORD: workbench
       KAFKA_BOOTSTRAP_SERVERS: "kafka.wbe2e-1.lane:9094"
-      KAFKA_SECURITY_PROTOCOL: PLAINTEXT
+      KAFKA_SECURITY_PROTOCOL: SASL_PLAINTEXT
+      KAFKA_SASL_MECHANISM: PLAIN
+      WORKBENCH_KAFKA_IDENTITIES: /etc/workbench/observers
       JWT_ISSUER_URI: http://localhost:19000/default
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://issuer:8080/default/jwks
       SPRING_CONFIG_IMPORT: "optional:file:/etc/workbench/lanes.yml"
     volumes:
       - ./target/workbench-e2e/lanes.yml:/etc/workbench/lanes.yml:ro
+      - ./target/kafka-clients/observers:/etc/workbench/observers:ro
       # The retained EffectiveRules documents each lane declares as rules-document.
       - ./simulation/lanes:/etc/workbench/lanes:ro
     depends_on:

@@ -1,20 +1,15 @@
 #!/bin/bash
 # Shared by compose.yml's local dev broker and compose.secure.yml's demonstration of the
-# non-local authenticated topology, so retention per topic class can never drift between the
+# isolated security fixture, so retention per topic class can never drift between the
 # two. retention.ms is pinned explicitly instead of left at the broker default, matching
 # the intended retention policy: domain replay window for game.events/timeline.events, short-lived for the
 # transient game.commands, extended for source-specific dead-letter topics.
 #
-# Usage: provision-kafka-topics.sh <bootstrap-server> [command-config-file]
-# The optional command-config-file is a Kafka client properties file (e.g. SASL credentials)
-# used for an authenticated broker; omit it for the plaintext local dev broker.
+# Usage: provision-kafka-topics.sh <bootstrap-server> <command-config-file>
 set -e
 
 bootstrap_server="$1"
-command_config=()
-if [ -n "${2:-}" ]; then
-  command_config=(--command-config "$2")
-fi
+command_config=(--command-config "${2:?authenticated admin configuration required}")
 
 # kafka-topology:start
 declare -A retention_ms=(
@@ -30,13 +25,6 @@ declare -A retention_ms=(
   [game.commands.dlq]=2592000000
 )
 # kafka-topology:end
-
-# Plaintext brokers cannot isolate private records. Automatic topic creation is disabled.
-if [ "${#command_config[@]}" -eq 0 ]; then
-  for restricted in game.actor-round-plans game.round-resolution; do
-    unset "retention_ms[$restricted]" "retention_ms[$restricted.dlq]"
-  done
-fi
 
 for topic in "${!retention_ms[@]}"; do
   # --if-not-exists silently ignores --config on a topic that already exists, so retention is

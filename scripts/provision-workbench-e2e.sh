@@ -84,6 +84,7 @@ for k in $(seq 1 "$lanes"); do
   lane="${workbench_e2e_lane_prefix}$k"
   cat > "$(lane_env "$lane")" <<ENV
 SIMULATION_LANE=$lane
+KAFKA_REDELIVERY=true
 SIMULATION_EXPERIMENT=workbench-e2e-$run_id
 SIMULATION_CASE=workbench-e2e
 JWT_ISSUER_URI=$workbench_e2e_issuer_url

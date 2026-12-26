@@ -241,8 +241,8 @@ class TopicAccessControlIT {
         properties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
         try (var consumer = consumerFor(properties)) {
             consumer.subscribe(List.of("timeline.events"));
-            assertThatThrownBy(() -> consumer.poll(Duration.ofSeconds(10)))
-                    .isInstanceOf(TopicAuthorizationException.class);
+            var timeout = Duration.ofSeconds(10);
+            assertThatThrownBy(() -> consumer.poll(timeout)).isInstanceOf(TopicAuthorizationException.class);
         }
     }
 

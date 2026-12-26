@@ -29,6 +29,18 @@ x-observed-service: &observed-service
     SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: "${SIMULATION_ISSUER_JWKS_URI:?SIMULATION_ISSUER_JWKS_URI must be set to the issuer key set URL}"
 
 services:
+  kafka-identities:
+    environment: &lane-audience
+      KAFKA_AUDIENCE: simulation
+      KAFKA_REDELIVERY: "${KAFKA_REDELIVERY:-false}"
+      SIMULATION_LANE: "${SIMULATION_LANE:?missing lane}"
+    volumes:
+      - ./target/kafka-clients/observers/${SIMULATION_LANE}:/identities/observer
+      - ./target/kafka-clients/injectors/${SIMULATION_LANE}:/identities/injector
+
+  kafka-topics:
+    environment: *lane-audience
+
   config-server:
     image: "temporal-rift/sim-config-server:${SIMULATION_IMAGE_TAG:-local}"
 
@@ -63,9 +75,9 @@ services:
     ports:
       - "127.0.0.1:${SIMULATION_KAFKA_PORT:?SIMULATION_KAFKA_PORT must be set to a free loopback port}:${SIMULATION_KAFKA_PORT}"
     environment:
-      KAFKA_LISTENERS: "PLAINTEXT://:9092,PLAINTEXT_HOST://:${SIMULATION_KAFKA_PORT},CONTROLLER://:9093,OBSERVER://:9094"
-      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:${SIMULATION_KAFKA_PORT},OBSERVER://kafka.${SIMULATION_LANE}.lane:9094"
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,OBSERVER:PLAINTEXT"
+      KAFKA_LISTENERS: "CLIENT://:9092,HOST://:${SIMULATION_KAFKA_PORT},CONTROLLER://:9093,OBSERVER://:9094"
+      KAFKA_ADVERTISED_LISTENERS: "CLIENT://kafka:9092,HOST://localhost:${SIMULATION_KAFKA_PORT},OBSERVER://kafka.${SIMULATION_LANE}.lane:9094"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:SASL_PLAINTEXT,CLIENT:SASL_PLAINTEXT,HOST:SASL_PLAINTEXT,OBSERVER:SASL_PLAINTEXT"
 
   # Forwards the shared network's observer address to the lane broker's observer listener (TCP only).
   kafka-observer:
