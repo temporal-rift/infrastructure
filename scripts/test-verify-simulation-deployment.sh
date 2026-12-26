@@ -66,19 +66,24 @@ EOF
   echo "game: {}" > "$root/config-repo/timeline-service.yml"
   echo "game: {}" > "$root/config-repo/read-service.yml"
   echo "events: []" > "$root/catalog.yml"
-  write_fixture_manifest "$root"
+  write_fixture_manifest "$root" accept >/dev/null
 }
 
+# Writes the fixture lane's manifest again and prints the writer's output; fails the test if the writer
+# does not answer as expected (accept|refuse).
 write_fixture_manifest() {
   local root="$1"
-  SIMULATION_SERVICES_DIR="$root/services" \
-    SIMULATION_CONFIG_REPO="$root/config-repo" \
-    SIMULATION_CATALOG="$root/catalog.yml" \
-    SIMULATION_LANE="lane-a" \
-    SIMULATION_EXPERIMENT="exp-1" \
-    SIMULATION_CASE="case-1" \
-    JWT_ISSUER_URI="https://issuer.example" \
-    bash "$writer" "$root/manifest.json" >/dev/null
+  local expected="$2"
+  local output
+  if output="$(SIMULATION_SERVICES_DIR="$root/services" SIMULATION_CONFIG_REPO="$root/config-repo" \
+    SIMULATION_CATALOG="$root/catalog.yml" SIMULATION_LANE=lane-a SIMULATION_EXPERIMENT=exp-1 \
+    SIMULATION_CASE=case-1 JWT_ISSUER_URI=https://issuer.example \
+    bash "$writer" "$root/manifest.json" 2>&1)"; then
+    [[ "$expected" == "accept" ]] || { echo "The manifest writer must refuse $root: $output" >&2; exit 1; }
+  else
+    [[ "$expected" == "refuse" ]] || { echo "The manifest writer must accept $root: $output" >&2; exit 1; }
+  fi
+  printf '%s' "$output"
 }
 
 run_validator() {
@@ -236,23 +241,6 @@ assert_failure_contains "incompatible timeline-event.version pins" \
 set_control_pin() {
   sed -i "s#<simulation-control-api.version>[^<]*</simulation-control-api.version>#<simulation-control-api.version>$3</simulation-control-api.version>#" \
     "$1/services/$2/pom.xml"
-}
-
-# Writes the fixture lane's manifest again and prints the writer's output; fails the test if the writer
-# does not answer as expected (accept|refuse).
-write_fixture_manifest() {
-  local root="$1"
-  local expected="$2"
-  local output
-  if output="$(SIMULATION_SERVICES_DIR="$root/services" SIMULATION_CONFIG_REPO="$root/config-repo" \
-    SIMULATION_CATALOG="$root/catalog.yml" SIMULATION_LANE=lane-a SIMULATION_EXPERIMENT=exp-1 \
-    SIMULATION_CASE=case-1 JWT_ISSUER_URI=https://issuer.example \
-    bash "$writer" "$root/manifest.json" 2>&1)"; then
-    [[ "$expected" == "accept" ]] || { echo "The manifest writer must refuse $root: $output" >&2; exit 1; }
-  else
-    [[ "$expected" == "refuse" ]] || { echo "The manifest writer must accept $root: $output" >&2; exit 1; }
-  fi
-  printf '%s' "$output"
 }
 
 # A control-contract mismatch between the lane services fails clearly.
@@ -502,7 +490,7 @@ assert_failure_contains "effective rules document not found" \
 # Key order and numeric spelling must preserve the baseline rules digest.
 assert_same_rules() {
   local root="$1" change="$2"
-  write_fixture_manifest "$root"
+  write_fixture_manifest "$root" accept >/dev/null
   grep -Fq "\"effectiveRulesDigest\": \"$expected_rules\"" "$root/manifest.json" \
     || { echo "$change must not change the effective rules digest." >&2; exit 1; }
 }
