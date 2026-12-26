@@ -10,16 +10,22 @@ services:
     # safe in a way it would not be for any real deployment.
     command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
 
-  kafka:
-    # Exposed only for this e2e profile (never the shared dev compose.yml), on a dedicated port distinct
-    # from the dev stack's 9092:9092 so a developer's already-running dev compose is never in conflict. The
-    # scan-multi-target-e2e scenario's Kafka fault-injection needs the harness JVM (running on the host) to
-    # bootstrap directly against the PLAINTEXT_HOST listener.
-    ports:
-      - "19092:19092"
+  kafka-identities:
     environment:
-      KAFKA_LISTENERS: PLAINTEXT://:9092,PLAINTEXT_HOST://:19092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:19092
+      KAFKA_AUDIENCE: e2e
+    volumes:
+      - ./target/kafka-clients/e2e/observer:/identities/observer
+      - ./target/kafka-clients/e2e/injector:/identities/injector
+
+  kafka-topics:
+    environment:
+      KAFKA_AUDIENCE: e2e
+
+  kafka:
+    ports: !override
+      - "127.0.0.1:19092:29092"
+    environment:
+      KAFKA_ADVERTISED_LISTENERS: CLIENT://kafka:9092,HOST://localhost:19092
 
   kafka-ui:
     ports: !override []

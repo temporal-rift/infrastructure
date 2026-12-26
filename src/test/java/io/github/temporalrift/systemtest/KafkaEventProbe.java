@@ -8,7 +8,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 
@@ -45,7 +44,7 @@ final class KafkaEventProbe implements AutoCloseable {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     KafkaEventProbe() {
-        var properties = new Properties();
+        var properties = E2eKafka.credentials("e2e", "observer");
         properties.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, E2eKafka.BOOTSTRAP_SERVERS);
         properties.put(ConsumerConfig.GROUP_ID_CONFIG, "e2e-band-probe-" + UUID.randomUUID());
         properties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");

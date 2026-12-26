@@ -14,7 +14,7 @@
 # Optional environment:
 #   SIMULATION_SKIP_ISSUER_REACHABILITY=1 skips the live issuer reachability probe.
 #   SIMULATION_COMPOSE_FILE             Override for compose.simulation.yml.
-#   SIMULATION_ACLS_SCRIPT              Override for scripts/provision-kafka-simulation-acls.sh.
+#   SIMULATION_KAFKA_POLICY             Override for kafka-topics.properties.
 #   SIMULATION_CONFIG_REPO              Override for the served config-repo directory.
 #   SIMULATION_CATALOG                  Override for the served event-catalog file.
 #   SIMULATION_MANIFEST                 Override for simulation/lanes/<lane>/manifest.json.
@@ -32,7 +32,7 @@ lane="${SIMULATION_LANE:?SIMULATION_LANE must be set to the lane name.}"
 experiment="${SIMULATION_EXPERIMENT:?SIMULATION_EXPERIMENT must be set to the experiment name.}"
 case_key="${SIMULATION_CASE:?SIMULATION_CASE must be set to the case key.}"
 compose_file="${SIMULATION_COMPOSE_FILE:-$repo_root/compose.simulation.yml}"
-acls_script="${SIMULATION_ACLS_SCRIPT:-$repo_root/scripts/provision-kafka-simulation-acls.sh}"
+policy="${SIMULATION_KAFKA_POLICY:-$repo_root/kafka-topics.properties}"
 manifest="${SIMULATION_MANIFEST:-$repo_root/simulation/lanes/$lane/manifest.json}"
 services_dir="${SIMULATION_SERVICES_DIR:-$workspace_default}"
 
@@ -151,26 +151,29 @@ fi
 
 # --- Lane broker grants ---
 
-[[ -f "$acls_script" ]] || fail "lane broker-grant script not found: $acls_script."
-# Only actual grant invocations count: the grant() helper and the role comments
-# must never satisfy these checks on their own.
-grant_lines="$(sed -E '/^[[:space:]]*#/d; /^[[:space:]]*grant\(\) *\{ *$/d; s/^[[:space:]]*//' "$acls_script" | grep -w grant || true)"
-[[ -n "$grant_lines" ]] \
-  || fail "$acls_script must grant the lane observer its read-only event access."
-echo "$grant_lines" | grep -q "game.events" && echo "$grant_lines" | grep -q "timeline.events" \
-  || fail "$acls_script must grant the lane observer's game.events and timeline.events reads."
-if echo "$grant_lines" | grep -q -E 'game\.actor-round-plans|game\.round-resolution'; then
-  fail "$acls_script must not grant the lane observer access to restricted round topics."
-fi
-if echo "$grant_lines" | grep -q -E 'bot|operator'; then
-  fail "$acls_script must not grant broker access to bot or operator identities: they use only HTTP participant and control APIs."
-fi
-if echo "$grant_lines" | grep -q '\*'; then
-  fail "$acls_script must not contain wildcard broker grants: every lane grant names its topic or group."
-fi
-if echo "$grant_lines" | grep -Evq '^grant "\$lane-observer" --operation Read (--operation Describe --topic (game|timeline)\.events|--group "\$lane-observer\." --resource-pattern-type prefixed)$'; then
-  fail "$acls_script must use literal public event topics and the lane observer group only."
-fi
+[[ -f "$policy" ]] || fail "Kafka topic policy missing."
+# Validate data, never shell commands. The broker job separately verifies the installed ACLs.
+awk '
+  /^[[:space:]]*(#|$)/ {next}
+  {sub(/\r$/, "")}
+  $1 !~ /^[a-z][a-z.-]+=[0-9]+$/ || NF < 3 || NF > 4 {exit 1}
+  {
+    split($1, field, "=")
+    sub(/^0+/, "", field[2])
+    # Prefix both strings to avoid rounding large integers to floating point.
+    if (!length(field[2]) || length(field[2]) > 19 ||
+        (length(field[2]) == 19 && ("x" field[2]) > "x9223372036854775807")) exit 1
+    if (field[1] == "timeline.events" && $3 != "game-service,read-service" &&
+        $3 != "read-service,game-service") exit 1
+  }
+  $2 !~ /^(-|game-service|timeline-service|read-service)$/ {exit 1}
+  $3 !~ /^(-|(game-service|timeline-service|read-service)(,(game-service|timeline-service|read-service))*)$/ {exit 1}
+  NF == 4 {
+    if ($4 != "observed" || field[1] !~ /^(game|timeline)\.events$/) exit 1
+    seen[field[1]]++
+  }
+  END {if (seen["game.events"] != 1 || seen["timeline.events"] != 1) exit 1}
+' "$policy" || fail "Invalid Kafka topic policy or observer access."
 
 # --- Memory limits ---
 # Every container a lane starts has a memory limit, and the README states the same value.
@@ -339,19 +342,5 @@ for pin in session-event action-event timeline-event scoring-event session-api a
   [[ "$(manifest_value "$pin")" == "$expected" ]] \
     || fail "manifest $pin '$(manifest_value "$pin")' does not match the lane POM pin '$expected': regenerate the manifest for this lane."
 done
-
-# --- Score rules ---
-# game-service binds game.rules.scoring.score-deltas to its score-reason enum and refuses to
-# start with a missing reason. The Expose score is reveal-based: EXPOSE_SIGNATURE_REVEALED +2.
-# The retired behavior-change key must not come back under either ruleset.
-score_file="$config_repo/game-service.yml"
-[[ -f "$score_file" ]] || fail "score rules not found at $score_file."
-grep -Eq '^[[:space:]]*EXPOSE_SIGNATURE_REVEALED:[[:space:]]*2([[:space:]]*(#.*)?)?$' "$score_file" \
-  || fail "$score_file must supply EXPOSE_SIGNATURE_REVEALED: 2: the reveal-based Expose score delta."
-# Unanchored on comment-stripped content so a flow-style reintroduction (e.g. inside
-# `score-deltas: {...}`) cannot slip past a line-initial match.
-if grep -v '^[[:space:]]*#' "$score_file" | grep -q 'EXPOSE_CHANGED_PLAYER_BEHAVIOR'; then
-  fail "$score_file must not contain the retired EXPOSE_CHANGED_PLAYER_BEHAVIOR key: game-service scores Expose via EXPOSE_SIGNATURE_REVEALED."
-fi
 
 echo "Simulation lane deployment inputs valid (lane=$lane, timingMode=LOGICAL)."

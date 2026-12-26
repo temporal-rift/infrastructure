@@ -4,7 +4,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Properties;
 import java.util.UUID;
 
 import org.apache.kafka.clients.producer.KafkaProducer;
@@ -36,7 +35,7 @@ final class KafkaFaultInjector implements AutoCloseable {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     KafkaFaultInjector() {
-        var properties = new Properties();
+        var properties = E2eKafka.credentials("e2e", "injector");
         properties.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, E2eKafka.BOOTSTRAP_SERVERS);
         properties.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class.getName());
         properties.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class.getName());

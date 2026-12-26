@@ -1,0 +1,35 @@
+name: Set up Maven
+description: Install the pinned Maven distribution from a verified archive
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654
+      with:
+        distribution: temurin
+        java-version: '26'
+        server-id: github
+
+    - name: Restore Maven distribution
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: ${{ runner.temp }}/apache-maven-4.0.0-rc-7-bin.tar.gz
+        key: apache-maven-4.0.0-rc-7-bin-tar-v1
+
+    - name: Verify and install Maven
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      run: |
+        set -euo pipefail
+        version=4.0.0-rc-7
+        archive="apache-maven-$version-bin.tar.gz"
+        digest=17b886c0ffb7ec225e514afa8179b3143d855d196cfbb4607ece6272a9b4f51501a389438ab6841b393a4b1391a1b714f07f450daba1951f53f732b400338184
+        if [[ ! -f "$archive" ]]; then
+          curl --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 10 --max-time 60 -o "$archive" \
+            "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/$version/$archive" ||
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --retry-max-time 90 --max-time 60 -o "$archive" \
+            "https://archive.apache.org/dist/maven/maven-4/$version/binaries/$archive"
+        fi
+        echo "$digest  $archive" | sha512sum --check
+        tar -xzf "$archive"
+        echo "$RUNNER_TEMP/apache-maven-$version/bin" >> "$GITHUB_PATH"
+        echo "MAVEN_HOME=$RUNNER_TEMP/apache-maven-$version" >> "$GITHUB_ENV"

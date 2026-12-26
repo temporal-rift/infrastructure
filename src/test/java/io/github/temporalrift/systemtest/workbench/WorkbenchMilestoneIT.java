@@ -904,9 +904,14 @@ class WorkbenchMilestoneIT {
         var experiment = designer.createExperiment(Manifests.build(deployment, catalog, spec), UUID.randomUUID());
 
         var duplicators = new ArrayList<KafkaDuplicator>();
-        deployment.lanes().forEach(lane -> duplicators.add(new KafkaDuplicator(lane.kafkaBootstrap())));
         String runId;
-        try {
+        AutoCloseable cleanup = () -> {
+            for (var duplicator : duplicators) {
+                duplicator.close();
+            }
+        };
+        try (cleanup) {
+            deployment.lanes().forEach(lane -> duplicators.add(new KafkaDuplicator(lane)));
             runId = designer.startRun(experiment.path("experimentId").asString(), UUID.randomUUID())
                     .path("runId")
                     .asString();
@@ -914,10 +919,6 @@ class WorkbenchMilestoneIT {
             assertThat(run.path("counts").path("succeeded").asInt())
                     .as("a duplicated delivery must not fail a game: %s", run)
                     .isEqualTo(run.path("counts").path("requested").asInt());
-        } finally {
-            for (var duplicator : duplicators) {
-                duplicator.close();
-            }
         }
         var redelivered =
                 duplicators.stream().mapToInt(KafkaDuplicator::redelivered).sum();

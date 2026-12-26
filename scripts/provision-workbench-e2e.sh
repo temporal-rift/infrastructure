@@ -9,7 +9,7 @@
 #
 # Requires the game-service, timeline-service, read-service and simulation-workbench checkouts as siblings
 # of this repository, and MAVEN_SETTINGS (Maven settings with a `github` server entry) for the image builds. The
-# simulation-workbench checkout must contain the revision that closes each case on read-service too
+# simulation-workbench checkout must support per-lane Kafka credentials and TLS
 # (workbench_e2e_min_workbench_revision in lib/workbench-e2e.sh); provisioning refuses an older one.
 #
 # Optional environment:
@@ -84,6 +84,7 @@ for k in $(seq 1 "$lanes"); do
   lane="${workbench_e2e_lane_prefix}$k"
   cat > "$(lane_env "$lane")" <<ENV
 SIMULATION_LANE=$lane
+KAFKA_REDELIVERY=true
 SIMULATION_EXPERIMENT=workbench-e2e-$run_id
 SIMULATION_CASE=workbench-e2e
 JWT_ISSUER_URI=$workbench_e2e_issuer_url

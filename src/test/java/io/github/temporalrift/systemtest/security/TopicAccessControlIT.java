@@ -65,6 +65,43 @@ class TopicAccessControlIT {
     }
 
     @Test
+    void gameAndReadReceiveWritingTransitionsInOrder() throws Exception {
+        var gameId = UUID.randomUUID().toString();
+        var writing = """
+                {"gameId":"%s","eraNumber":1,"playerId":"%s","eventId":"%s","outcomeId":"%s","state":"%%s"}
+                """.formatted(gameId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+        var transitions = List.of(writing.formatted("ACTIVE"), writing.formatted("VOIDED"));
+        try (var producer = producerFor(SecureKafka.timelineServiceProperties())) {
+            for (var transition : transitions) {
+                producer.send(new ProducerRecord<>("timeline.events", gameId, transition))
+                        .get();
+            }
+        }
+        assertWritingOrder(SecureKafka.gameServiceProperties(), "game-service.", gameId, transitions);
+        assertWritingOrder(SecureKafka.readServiceProperties(), "read-service.", gameId, transitions);
+    }
+
+    private static void assertWritingOrder(
+            Properties properties, String groupPrefix, String gameId, List<String> transitions) {
+        properties.put(ConsumerConfig.GROUP_ID_CONFIG, groupPrefix + "writing-it-" + UUID.randomUUID());
+        properties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        try (var consumer = consumerFor(properties)) {
+            consumer.subscribe(List.of("timeline.events"));
+            // Compare positions only so a failure cannot print private coordinates.
+            var positions = new ArrayList<Integer>();
+            await().atMost(Duration.ofSeconds(20)).until(() -> {
+                for (var event : consumer.poll(Duration.ofMillis(500))) {
+                    if (gameId.equals(event.key())) {
+                        positions.add(transitions.indexOf(event.value()));
+                    }
+                }
+                return positions.size() >= transitions.size();
+            });
+            assertThat(positions).containsExactly(0, 1);
+        }
+    }
+
+    @Test
     void authorizedProduceAndConsumeSucceed() {
         var message = UUID.randomUUID().toString();
 
@@ -138,7 +175,7 @@ class TopicAccessControlIT {
 
     @Test
     void observerCanReadPublicEventsButNeitherReceiptTopic() throws Exception {
-        var observer = SecureKafka.clientProperties("sim-lane-observer", "sim-lane-observer-local-demo-secret");
+        var observer = SecureKafka.clientProperties("observer");
         var message = UUID.randomUUID().toString();
         try (var producer = producerFor(SecureKafka.gameServiceProperties())) {
             producer.send(new ProducerRecord<>("game.events", "game-id", message))
@@ -195,6 +232,18 @@ class TopicAccessControlIT {
                     .contains("Denied")
                     .contains("Topic:LITERAL:game.events");
         });
+    }
+
+    @Test
+    void timelinePublisherCannotReadWritingDataWithItsOwnGroup() {
+        var properties = SecureKafka.timelineServiceProperties();
+        properties.put(ConsumerConfig.GROUP_ID_CONFIG, "timeline-service.writing-denied-it");
+        properties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        try (var consumer = consumerFor(properties)) {
+            consumer.subscribe(List.of("timeline.events"));
+            var timeout = Duration.ofSeconds(10);
+            assertThatThrownBy(() -> consumer.poll(timeout)).isInstanceOf(TopicAuthorizationException.class);
+        }
     }
 
     @Test

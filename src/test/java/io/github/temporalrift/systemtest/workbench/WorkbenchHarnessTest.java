@@ -40,7 +40,7 @@ class WorkbenchHarnessTest {
 
     private static final Workbench.VariantRules PREVIEW =
             (rulesArtifact, version, overrides) -> Http.JSON.readTree("""
-            {"effectiveRulesDigest":"%s","overrides":{"game.rules.win-score-threshold":22}}
+            {"effectiveRulesDigest":"%s","overrides":{"game.rules.probability.push-shift.II":25}}
             """.formatted("b".repeat(64)));
 
     @Test
@@ -79,9 +79,9 @@ class WorkbenchHarnessTest {
         assertThat(manifest.at("/variants/1/effectiveRulesDigest").asString()).isEqualTo("b".repeat(64));
         assertThat(manifest.at("/variants/1/rulesArtifact/digest").asString()).isEqualTo("1".repeat(64));
         assertThat(manifest.at("/variants/1/parameterSpaceVersion").asInt()).isEqualTo(1);
-        assertThat(manifest.at("/variants/1/overrides/game.rules.win-score-threshold")
+        assertThat(manifest.at("/variants/1/overrides/game.rules.probability.push-shift.II")
                         .asInt())
-                .isEqualTo(22);
+                .isEqualTo(25);
         assertThat(manifest.at("/variants/1/effectiveContentDigest").asString()).isEqualTo("c".repeat(64));
         assertThat(manifest.at("/variants/1/contentArtifact/name").asString()).isEqualTo("base");
         assertThat(manifest.at("/services/gameService/imageDigest").asString()).isEqualTo("sha256:" + "e".repeat(64));

@@ -15,6 +15,8 @@ import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 
+import io.github.temporalrift.systemtest.E2eKafka;
+
 /**
  * Delivers every event record a lane publishes a second time, unchanged, to the same topic and partition,
  * as an at-least-once broker may. Re-delivered copies carry a marker header so they are not duplicated again.
@@ -28,25 +30,27 @@ final class KafkaDuplicator implements AutoCloseable {
     private final AtomicInteger redelivered = new AtomicInteger();
     private final Thread thread;
 
-    KafkaDuplicator(String bootstrap) {
+    KafkaDuplicator(Deployment.Lane lane) {
+        var bootstrap = lane.kafkaBootstrap();
+        var consumerProperties = E2eKafka.credentials("observers", lane.id());
+        var producerProperties = E2eKafka.credentials("injectors", lane.id());
         thread = Thread.ofPlatform()
                 .daemon()
                 .name("kafka-duplicator-" + bootstrap)
-                .start(() -> run(bootstrap));
+                .start(() -> run(lane, consumerProperties, producerProperties));
     }
 
     int redelivered() {
         return redelivered.get();
     }
 
-    private void run(String bootstrap) {
-        var consumerProperties = new Properties();
+    private void run(Deployment.Lane lane, Properties consumerProperties, Properties producerProperties) {
+        var bootstrap = lane.kafkaBootstrap();
         consumerProperties.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrap);
-        consumerProperties.put(ConsumerConfig.GROUP_ID_CONFIG, "wbe2e-duplicator-" + UUID.randomUUID());
+        consumerProperties.put(ConsumerConfig.GROUP_ID_CONFIG, lane.id() + "-observer.duplicate-" + UUID.randomUUID());
         consumerProperties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "latest");
         consumerProperties.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, ByteArrayDeserializer.class);
         consumerProperties.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, ByteArrayDeserializer.class);
-        var producerProperties = new Properties();
         producerProperties.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrap);
         producerProperties.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class);
         producerProperties.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class);

@@ -61,30 +61,49 @@ README. Its dev server routes API paths to the owning service the same way the p
 | `game.commands.dlq` | Dead-letter | Holds command records that game-service could not process after retries. |
 <!-- kafka-topology:end -->
 
-`compose.yml`'s topic-provisioning step (`scripts/provision-kafka-topics.sh`) pins an explicit `retention.ms` on
+The Compose provisioner uses Kafka Admin and `kafka-topics.properties` to pin an explicit `retention.ms` on
 every topic instead of leaving it at the broker default, matching its class: `game.events`, `game.round-resolution`, `game.actor-round-plans` and `timeline.events`
 (domain replay window, 7 days), `game.commands` (transient commands, 1 day), and each source-specific dead-letter
-topic (30 days — long enough to investigate a parked poison message). The script re-applies retention on every run, so a
+topic (30 days — long enough to investigate a parked poison message). The provisioner reapplies retention on every run, so a
 topic that already exists with a different value is reconciled rather than left as-is. CI validates this table against
 the provisioner in both directions, so adding or removing a topic requires updating both declarations.
 
-Only the authenticated stack provisions the restricted round topics and their dead-letter topics. Plaintext
-stacks pin new games to single-slot mode and skip those topics even if a client creates them. Keep automatic
-topic creation disabled and never attach databases with two-slot games or pending private records to these stacks.
+Every playable stack provisions the private round topics and their dead-letter topics. Compose generates
+a separate identity per service and project. Only the broker and provisioner mount the administrative
+credentials. Startup requires the complete broker ACL set to match the policy. Missing grants are added.
+Unexpected permissions block startup until an administrator investigates and removes them.
+All client, replication and controller connections use SASL_SSL with hostname verification.
+The initializer creates a project CA in memory and signs the broker certificate for the advertised
+hostnames. Only the broker volume retains the server key. Clients receive the public CA certificate
+and their own credentials. Game, Timeline and Read import their password through a Spring Boot config tree
+and trust the CA through an SSL bundle. Game also configures the independent Kafka binder explicitly.
+SASL over TLS keeps authorization tied to service identities without distributing a private key to every
+client. Mutual TLS would require issuing, rotating and revoking a certificate for every client.
+
+Restart the entire Compose project between days 334 and 364 of the certificate lifetime. On startup from
+day 334 the initializer replaces the CA and broker certificate together. Recreate all clients so they load
+the new CA. Renewal does not run in the background.
 Recover restricted events from the original source stream within its seven-day retention window. After that
 window, the remaining 30-day dead-letter copy is for diagnosis only. Generic replay rejects both restricted
 streams because a parked copy cannot prove that game-service produced it.
 
-For other topics, replay parked records after the destination consumer has recovered. The replay starts a fresh source-topic
+For other topics, request replay from the broker administrator after the destination consumer has recovered.
+The administrator runs the command with the protected client properties and retains custody of those credentials.
+The playable stack grants no standing operator access to dead-letter payloads or source-topic writes.
+The replay starts a fresh source-topic
 retention window and preserves the event's `occurredAt` header. The command confirms Kafka accepted the records.
 Verify that the destination consumer processed them before the window elapses. If it did not, replay again once it
 recovers, while the original records are still available in the dead-letter topic.
 
-Local development stays plaintext with no broker authentication or authorization by design — that friction has no
-place in an inner dev loop. `compose.secure.yml` is a wholly separate, standalone Compose stack (own broker, own
+Only Game and Read may consume `timeline.events` in real games. The topic can contain private choices.
+The controller and broker administrator are privileged infrastructure identities. Never share them with
+application clients. The standalone security fixture uses synthetic records only, so it also grants one
+observer read access within its isolated broker. Never reuse that grant on a real-game broker.
+
+`compose.secure.yml` is a wholly separate, standalone Compose stack (own broker, own
 ports, own project name `temporal-rift-secure`) that demonstrates the authenticated, least-privilege topology
-intended for any environment outside local development: SASL/PLAIN authentication and a deny-by-default KRaft
-`StandardAuthorizer`, with `scripts/provision-kafka-acls.sh` granting each service identity only the topics and
+used by the playable stacks. It combines SASL/PLAIN over TLS and a deny-by-default KRaft
+`StandardAuthorizer`, with Kafka Admin granting each service identity only the topics and
 consumer groups its own code actually uses — no wildcards. It never runs as part of the local dev stack; bring it
 up on its own to inspect it:
 
@@ -95,10 +114,9 @@ docker compose -f compose.secure.yml up --build --wait
 The `security-e2e` Maven profile (`mvn verify -Psecurity-e2e`, from this repository) boots that stack and proves
 it automatically: an identity's authorized produce/consume succeeds, an identity's attempt outside its granted set
 fails with `TopicAuthorizationException`, that denial is recorded in the broker's own `kafka-authorizer.log`
-naming the principal and resource, and every topic's retention matches its documented class. The SASL/PLAIN
-credentials in `compose.secure.yml` are local/CI-only demo values that exist only in that file — a real deployment
-outside local development would source real credentials from a secrets manager and very likely add TLS
-(`SASL_SSL`) underneath, both intentionally out of scope for this demonstration.
+naming the principal and resource, and every topic's retention matches its documented class.
+The fixture uses the same TLS provisioning as the application stacks. Generated test client
+credentials and trust material stay outside version control and diagnostic uploads.
 
 ### Erasing one player's data
 
@@ -234,7 +252,6 @@ configuration-driven alert rules with vmalert. Config lives under `observability
 
 - **Version skips** (`timeline_kafka_consumer_skips_total`, `read_kafka_consumer_skips_total`), by reason and
   consumer — the "Version skips" dashboard.
-- **Sweep recoveries** (`game_session_era_saga_scores_updated_recovery_total`) — the "Sweep recoveries" dashboard.
 
 Change an alert threshold by editing `observability/vmalert/rules.yml` and restarting the `vmalert` container — it
 is not a code constant. Validate a rule change without a running broker:
@@ -280,21 +297,12 @@ If Maven or the machine is interrupted before after:integration-test, recover wi
 docker compose -p temporal-rift-e2e -f compose.yml -f src/test/resources/compose.e2e.yml down -v --remove-orphans
 ```
 
-Era placement, play without normal victory, and Tapestry blocking erasure are deployment-wide rules, so their scenario
-runs on its own stack: the same Compose project with `src/test/resources/compose.placement-e2e.yml` adding the Config
-Server's `e2e-placement` profile. It uses the same project name and host ports, so run it after `-Pe2e`, never
-beside it:
-
-```bash
-mvn verify -Pplacement-e2e
-```
-
 The OIDC private key under `src/test/resources/oidc/` is deliberately checked-in test material. It signs only the
 short-lived tokens accepted by the isolated `e2e-auth` container and must never be used by a deployed environment.
 
 ### Continuous enforcement
 
-`.github/workflows/system-e2e.yml` runs the same `mvn verify -Pe2e` command in CI, then `mvn verify -Pplacement-e2e`.
+`.github/workflows/system-e2e.yml` runs the same `mvn verify -Pe2e` command in CI.
 It checks out `infrastructure`, `game-service`, `timeline-service` and `read-service` as sibling directories — the layout Compose's
 `../<service>` build contexts require — so CI builds the services exactly as they are in version control.
 
@@ -458,10 +466,9 @@ scoped to the task-owned `temporal-rift-sim-<lane>` project with lane/experiment
 labels, and only the lane's service ports are published on loopback. Bots use the normal
 authenticated participant APIs with deterministic per-seat identities; only the
 operator reaches the control operations, and a separate observer reads that lane's
-event topics with independent credentials after joining the lane network (the lane
-publishes no broker host ports; see `simulation/README.md`). Cross-lane broker
-access is impossible by construction: each lane project starts its own
-single-tenant plaintext broker, topics, and volumes.
+event topics with independent credentials. Each project provisions an isolated broker.
+Only the observation overlay publishes a loopback port for the test harness.
+See `simulation/README.md` for the lane permissions.
 
 Each lane deployment writes an immutable manifest (`simulation/lanes/<lane>/`) recording
 service revisions, adopted contract versions, the canonical effective rules document and its
@@ -627,8 +634,8 @@ suite instead shows decisions depend only on participant views by reproducing di
   bot identities;
 - N lanes (`temporal-rift-sim-wbe2e-<n>`, default 2), each `compose.yml` + `compose.simulation.yml` +
   `compose.simulation-observer.yml`, every one serving the `baseline` configuration bundle
-  (`scripts/prepare-simulation-bundle.sh` copies it verbatim; the harness defines the `candidate` variant as a win
-  score threshold 22 override of the baseline rules). Each lane manifest
+  (`scripts/prepare-simulation-bundle.sh` copies it verbatim and the `candidate` variant changes
+  `game.rules.probability.push-shift.II` from 20 to 25). Each lane manifest
   records its bundle's `effectiveRulesDigest`, `rulesArtifactDigest` and `effectiveContentDigest`, and retains the
   canonical `effective-rules.json` beside it;
 - an ordinary deployment (`temporal-rift-wbe2e-ordinary`) of game-service, timeline-service and read-service without
