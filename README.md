@@ -87,7 +87,10 @@ Recover restricted events from the original source stream within its seven-day r
 window, the remaining 30-day dead-letter copy is for diagnosis only. Generic replay rejects both restricted
 streams because a parked copy cannot prove that game-service produced it.
 
-For other topics, replay parked records after the destination consumer has recovered. The replay starts a fresh source-topic
+For other topics, request replay from the broker administrator after the destination consumer has recovered.
+The administrator runs the command with the protected client properties and retains custody of those credentials.
+The playable stack grants no standing operator access to dead-letter payloads or source-topic writes.
+The replay starts a fresh source-topic
 retention window and preserves the event's `occurredAt` header. The command confirms Kafka accepted the records.
 Verify that the destination consumer processed them before the window elapses. If it did not, replay again once it
 recovers, while the original records are still available in the dead-letter topic.

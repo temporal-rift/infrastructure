@@ -382,11 +382,19 @@ SIMULATION_MANIFEST="$bundle_root/manifest.json" assert_failure_contains "retain
 # Preflight rejects missing observer access, unknown principals, wildcard and private grants.
 bad_policy="$fixtures_dir/invalid-topics.properties"
 for edit in 's/ observed$//' 's/ game-service / lane-bot /' 's/^game.events=/*=/' \
+  '/^game.commands=/s/=[0-9]*/=0/' '/^game.commands=/s/=[0-9]*/=9223372036854775808/' \
+  '/^timeline.events=/s/game-service,read-service/read-service/' \
+  '/^timeline.events=/s/game-service,read-service/game-service,game-service/' \
   's/^timeline.events=/timeline.=/' '/^game.actor-round-plans=/s/$/ observed/'; do
   sed -e 's/\r$//' -e "$edit" "$repo_root/kafka-topics.properties" > "$bad_policy"
   SIMULATION_KAFKA_POLICY="$bad_policy" assert_failure_contains "Invalid Kafka topic policy" \
     run_validator "$valid_root"
 done
+
+sed -e 's/\r$//' -e '/^game.commands=/s/=[0-9]*/=9223372036854775807/' \
+  -e '/^timeline.events=/s/game-service,read-service/read-service,game-service/' \
+  "$repo_root/kafka-topics.properties" > "$bad_policy"
+SIMULATION_KAFKA_POLICY="$bad_policy" run_validator "$valid_root"
 
 # The manifest attributes the bundle's effective rules document, its meaning digest, and the
 # retained file's artifact digest.

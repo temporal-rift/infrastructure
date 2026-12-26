@@ -157,10 +157,18 @@ awk '
   /^[[:space:]]*(#|$)/ {next}
   {sub(/\r$/, "")}
   $1 !~ /^[a-z][a-z.-]+=[0-9]+$/ || NF < 3 || NF > 4 {exit 1}
+  {
+    split($1, field, "=")
+    sub(/^0+/, "", field[2])
+    # Prefix both strings to avoid rounding large integers to floating point.
+    if (!length(field[2]) || length(field[2]) > 19 ||
+        (length(field[2]) == 19 && ("x" field[2]) > "x9223372036854775807")) exit 1
+    if (field[1] == "timeline.events" && $3 != "game-service,read-service" &&
+        $3 != "read-service,game-service") exit 1
+  }
   $2 !~ /^(-|game-service|timeline-service|read-service)$/ {exit 1}
   $3 !~ /^(-|(game-service|timeline-service|read-service)(,(game-service|timeline-service|read-service))*)$/ {exit 1}
   NF == 4 {
-    split($1, field, "=")
     if ($4 != "observed" || field[1] !~ /^(game|timeline)\.events$/) exit 1
     seen[field[1]]++
   }
