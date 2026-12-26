@@ -90,9 +90,9 @@ class TopicAccessControlIT {
             // Compare positions only so a failure cannot print private coordinates.
             var positions = new ArrayList<Integer>();
             await().atMost(Duration.ofSeconds(20)).until(() -> {
-                for (var record : consumer.poll(Duration.ofMillis(500))) {
-                    if (gameId.equals(record.key())) {
-                        positions.add(transitions.indexOf(record.value()));
+                for (var event : consumer.poll(Duration.ofMillis(500))) {
+                    if (gameId.equals(event.key())) {
+                        positions.add(transitions.indexOf(event.value()));
                     }
                 }
                 return positions.size() >= transitions.size();
