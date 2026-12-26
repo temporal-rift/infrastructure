@@ -76,7 +76,10 @@ record BrokerPolicy(Map<String, String> retention, Set<AclBinding> grants) {
     private static void addFixtureGrants(Set<AclBinding> grants, Map<String, String> env) {
         String audience = env.getOrDefault("KAFKA_AUDIENCE", "game");
         switch (audience) {
-            case "game" -> {}
+            case "game" -> {
+                // Playable brokers never grant fixture access.
+                return;
+            }
             case "e2e" -> {
                 grants.add(topic(TIMELINE_EVENTS, "e2e-observer", READ));
                 grants.add(group("e2e-band-probe-", "e2e-observer", READ));

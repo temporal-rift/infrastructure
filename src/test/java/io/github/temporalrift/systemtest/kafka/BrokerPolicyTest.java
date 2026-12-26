@@ -3,6 +3,12 @@ package io.github.temporalrift.systemtest.kafka;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -11,8 +17,16 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 
+import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.AlterConfigsResult;
+import org.apache.kafka.clients.admin.CreateAclsResult;
+import org.apache.kafka.clients.admin.CreateTopicsResult;
+import org.apache.kafka.clients.admin.DescribeAclsResult;
+import org.apache.kafka.clients.admin.ListTopicsResult;
+import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.acl.AccessControlEntry;
 import org.apache.kafka.common.acl.AclBinding;
+import org.apache.kafka.common.acl.AclBindingFilter;
 import org.apache.kafka.common.acl.AclOperation;
 import org.apache.kafka.common.acl.AclPermissionType;
 import org.apache.kafka.common.resource.PatternType;
@@ -32,6 +46,52 @@ class BrokerPolicyTest {
         try (var input = Files.newInputStream(Path.of("kafka-topics.properties"))) {
             topics.load(input);
         }
+    }
+
+    @Test
+    void createsMissingResourcesAndReappliesRetentionOnRestart() throws Exception {
+        var policy = BrokerPolicy.load(topics, Map.of("KAFKA_AUDIENCE", "e2e"));
+        var admin = mock(Admin.class);
+        var initial = mock(DescribeAclsResult.class);
+        var complete = mock(DescribeAclsResult.class);
+        when(initial.values()).thenReturn(KafkaFuture.completedFuture(Set.of()));
+        when(complete.values()).thenReturn(KafkaFuture.completedFuture(policy.grants()));
+        when(admin.describeAcls(AclBindingFilter.ANY)).thenReturn(initial, complete);
+        var existing = mock(ListTopicsResult.class);
+        when(existing.names())
+                .thenReturn(
+                        KafkaFuture.completedFuture(Set.of()),
+                        KafkaFuture.completedFuture(policy.retention().keySet()));
+        when(admin.listTopics()).thenReturn(existing);
+        var created = mock(CreateTopicsResult.class);
+        when(admin.createTopics(anyCollection())).thenReturn(created);
+        when(created.all()).thenReturn(KafkaFuture.completedFuture(null));
+        var updated = mock(AlterConfigsResult.class);
+        when(admin.incrementalAlterConfigs(anyMap())).thenReturn(updated);
+        when(updated.all()).thenReturn(KafkaFuture.completedFuture(null));
+        var granted = mock(CreateAclsResult.class);
+        when(admin.createAcls(policy.grants())).thenReturn(granted);
+        when(granted.all()).thenReturn(KafkaFuture.completedFuture(null));
+
+        ProvisionBroker.provision(admin, policy);
+        ProvisionBroker.provision(admin, policy);
+
+        verify(admin).createTopics(anyCollection());
+        verify(admin).createAcls(policy.grants());
+        verify(admin, org.mockito.Mockito.times(2)).incrementalAlterConfigs(anyMap());
+    }
+
+    @Test
+    void unexpectedGrantsStopProvisioningBeforeAnyChanges() {
+        var policy = BrokerPolicy.load(topics, Map.of());
+        var fixture = BrokerPolicy.load(topics, Map.of("KAFKA_AUDIENCE", "security"));
+        var admin = mock(Admin.class);
+        var acls = mock(DescribeAclsResult.class);
+        when(acls.values()).thenReturn(KafkaFuture.completedFuture(fixture.grants()));
+        when(admin.describeAcls(AclBindingFilter.ANY)).thenReturn(acls);
+        assertThatIllegalStateException().isThrownBy(() -> ProvisionBroker.provision(admin, policy));
+        verify(admin, never()).listTopics();
+        verify(admin, never()).createAcls(anyCollection());
     }
 
     @Test

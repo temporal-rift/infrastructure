@@ -27,23 +27,31 @@ public final class ProvisionBroker {
 
     public static void main(String[] args)
             throws IOException, ExecutionException, InterruptedException, TimeoutException {
-        var policy = BrokerPolicy.load(read("/kafka-topics.properties"), System.getenv());
+        if (args.length != 1) {
+            throw new IllegalArgumentException("Expected a Kafka topic policy file");
+        }
+        var policy = BrokerPolicy.load(read(args[0]), System.getenv());
         var settings = read("/identity/client.properties");
         settings.setProperty("bootstrap.servers", "kafka:9092");
         try (var admin = Admin.create(settings)) {
-            var missing = missingGrants(policy, currentGrants(admin));
-            reconcileTopics(admin, policy);
-            if (!missing.isEmpty()) {
-                admin.createAcls(missing).all().get(30, TimeUnit.SECONDS);
-            }
-            for (int tries = 0; tries < 40; tries++) {
-                if (missingGrants(policy, currentGrants(admin)).isEmpty()) {
-                    return;
-                }
-                Thread.sleep(250);
-            }
-            throw new IllegalStateException("Kafka permissions have not converged");
+            provision(admin, policy);
         }
+    }
+
+    static void provision(Admin admin, BrokerPolicy policy)
+            throws ExecutionException, InterruptedException, TimeoutException {
+        var missing = missingGrants(policy, currentGrants(admin));
+        reconcileTopics(admin, policy);
+        if (!missing.isEmpty()) {
+            admin.createAcls(missing).all().get(30, TimeUnit.SECONDS);
+        }
+        for (int tries = 0; tries < 40; tries++) {
+            if (missingGrants(policy, currentGrants(admin)).isEmpty()) {
+                return;
+            }
+            Thread.sleep(250);
+        }
+        throw new IllegalStateException("Kafka permissions have not converged");
     }
 
     static Set<AclBinding> missingGrants(BrokerPolicy policy, Set<AclBinding> current) {

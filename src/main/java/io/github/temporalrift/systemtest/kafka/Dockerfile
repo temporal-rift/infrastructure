@@ -6,4 +6,6 @@ RUN javac --release 21 -cp '/libs/*' -d /classes /src/*.java
 
 FROM kafka
 COPY --from=build /classes /classes
+USER 1000:1000
 ENTRYPOINT ["java","-Xmx128m","-cp","/classes:/opt/kafka/libs/*","io.github.temporalrift.systemtest.kafka.ProvisionBroker"]
+CMD ["/kafka-topics.properties"]
