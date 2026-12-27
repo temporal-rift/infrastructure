@@ -1158,10 +1158,10 @@ class TemporalRiftSystemIT {
             int roundNumber,
             PlayerState state,
             List<ActiveEvent> previousRoundEvents) {
-        // An early Stall locks this target for later rounds; the dedicated Scan scenario covers that interaction.
+        // STALL changes the next round’s targets and is covered in the dedicated Scan scenario.
         var eligible = state.hand().stream()
                 .filter(Card::isPlayableThisRound)
-                .filter(card -> !"STALL".equals(card.cardType()) || roundNumber == 3)
+                .filter(card -> !"STALL".equals(card.cardType()))
                 .toList();
         if (eligible.isEmpty()) {
             return;
@@ -1321,7 +1321,8 @@ class TemporalRiftSystemIT {
         var forged = scenario.as(budgetedPlayer)
                 .playCard(gameId, 1, 2, budgetedCard, UUID.randomUUID(), null, UUID.randomUUID());
         forged.assertStatus(422);
-        assertThat(forged.body().path("code").asText()).isEqualTo("422-06");
+        assertThat(forged.body().path("code").asText()).isEqualTo("422-03");
+        assertThat(forged.body().path("slot").asText()).isEqualTo("CARD");
 
         var budgetedEvent = targetEventFor(budgetedCard, budgetedState.activeEvents(), previousRoundEvents);
         // Probe the spent special before locking the card, otherwise a plan conflict masks the budget.
@@ -1474,7 +1475,8 @@ class TemporalRiftSystemIT {
 
         var currentState = PlayerState.from(
                 scenario.as(player).getPlayerState(gameId).assertStatus(200).body());
-        assertThat(currentState.pendingPlayerIds()).contains(player.playerId());
+        assertThat(currentState.readyPlayerIds()).doesNotContain(player.playerId());
+        assertThat(currentState.hand()).contains(ineligibleCard.get());
         return true;
     }
 
@@ -1518,7 +1520,7 @@ class TemporalRiftSystemIT {
                 .filter(candidate -> !PLAYER_TARGETING_CARD_TYPES.contains(candidate.cardType()))
                 .filter(candidate -> !MULTI_TARGET_CARD_TYPES.contains(candidate.cardType()))
                 .filter(candidate -> !DECOY.equals(candidate.cardType()))
-                .filter(candidate -> !"STALL".equals(candidate.cardType()) || "ACTION_ROUND_3".equals(state.phase()))
+                .filter(candidate -> !"STALL".equals(candidate.cardType()))
                 .toList();
     }
 

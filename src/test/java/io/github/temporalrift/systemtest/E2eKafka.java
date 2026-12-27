@@ -14,7 +14,7 @@ public final class E2eKafka {
     private E2eKafka() {}
 
     public static Properties credentials(String role, String lane) {
-        if (!lane.matches("[a-z0-9-]+") || !role.matches("[a-z-]+")) {
+        if (!lane.matches("[a-z0-9-]+") || !role.matches("[a-z0-9-]+")) {
             throw new IllegalArgumentException("Invalid Kafka identity");
         }
         var properties = new Properties();

@@ -308,7 +308,7 @@ final class TemporalRiftScenario {
             int myObjectiveMarks,
             List<ActiveEvent> activeEvents,
             List<PlayerView> players,
-            List<UUID> pendingPlayerIds,
+            List<UUID> readyPlayerIds,
             List<RevealedIntel> revealedIntel) {
 
         static PlayerState from(JsonNode body) {
@@ -327,7 +327,7 @@ final class TemporalRiftScenario {
                     requiredMarks(body, "myObjectiveMarks"),
                     stream(body.path("activeEvents")).map(ActiveEvent::from).toList(),
                     stream(body.path("players")).map(PlayerView::from).toList(),
-                    stream(body.path("phaseContext").path("actionRoundProgress").path("pendingPlayerIds"))
+                    stream(body.path("readyPlayerIds"))
                             .map(JsonNode::asText)
                             .map(UUID::fromString)
                             .toList(),
