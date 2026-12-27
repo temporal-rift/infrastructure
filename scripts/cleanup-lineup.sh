@@ -13,7 +13,28 @@ compose=(docker compose -p "$project" -f compose.yml -f src/test/resources/compo
 if [[ "${1:-1}" != 0 ]]; then
   out=target/lineups/diagnostics
   mkdir -p "$out" || true
-  cp target/lineups/current "$out/" 2>/dev/null || true
+  current=target/lineups/current
+  if read -r lineup 2>/dev/null < "$current" && [[ "$lineup" =~ ^E?P?R?W?A?$ && ${#lineup} -ge 3 ]]; then
+    printf '%s\n' "$lineup" > "$out/current" || true
+    manifest="target/lineups/$lineup/manifest.json"
+    if [[ "$manifest" -nt "$current" ]]; then
+      cp "$manifest" "$out/" || true
+    fi
+    for report in target/failsafe-reports/*LineupIT.txt; do
+      [[ "$report" -nt "$current" ]] || continue
+      # Preserve report structure, never assertion values, response bodies or exception messages.
+      awk '
+        /^-+$|^$|^Test set: [[:alnum:]_.]+$/ { print; next }
+        match($0, /^Tests run: [0-9]+, Failures: [0-9]+, Errors: [0-9]+, Skipped: [0-9]+/) {
+          print substr($0, 1, RLENGTH); next
+        }
+        /^io[.]github[.]temporalrift[.][[:alnum:]_.]+ / { print $1; next }
+        /^[[:space:]]+at [[:alnum:]_.$]+[(][[:alnum:]_.$]+:[0-9]+[)]$/ { print; next }
+        match($0, /^[[:alnum:]_.]+(Exception|Error):/) { print substr($0, 1, RLENGTH), "[redacted]"; next }
+        { print "[redacted]" }
+      ' "$report" > "$out/LineupIT.txt" || true
+    done
+  fi
   "${compose[@]}" ps --all > "$out/compose-ps.txt" 2>&1 || true
   # Retain service and error types without exporting private events or HTTP bodies.
   for service in game-service timeline-service read-service kafka kafka-topics config-server; do
@@ -21,8 +42,6 @@ if [[ "${1:-1}" != 0 ]]; then
       grep -oE '[a-zA-Z0-9_.]+(Exception|Error)|[A-Z_]+_FAILED' |
       sort | uniq -c > "$out/$service-errors.txt" || true
   done
-  grep -hE '^Tests run:|^[[:space:]]+at io\.github\.temporalrift\.systemtest\.' \
-    target/failsafe-reports/*LineupIT.txt > "$out/result.txt" 2>/dev/null || true
 fi
 "${compose[@]}" down --volumes --rmi local
 rm -f "$marker" target/lineups/current
