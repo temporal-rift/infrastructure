@@ -68,14 +68,12 @@ class ObjectiveRoundIT {
                 state -> isFirstEraRound(state, 1) && state.hasNonNull("mySpecialAvailability"),
                 "first round with the player's availability report");
         assertThat(initial.path("myHand").size()).isEqualTo(selected);
-        assertThat(scenario.as(host)
-                        .playUntargetedSpecial(gameId, 1, 1, "OBSCURE")
-                        .status())
-                .isEqualTo(404);
+        assertThat(scenario.as(host).submitRetiredAction(gameId).status()).isEqualTo(404);
         var afterRejection = awaitRound(host, gameId, 1);
         assertThat(afterRejection.path("myHand")).isEqualTo(initial.path("myHand"));
         assertThat(afterRejection.path("myRoundPlan")).isEqualTo(initial.path("myRoundPlan"));
         assertThat(afterRejection.path("mySpecialAvailability")).isEqualTo(initial.path("mySpecialAvailability"));
+        assertThat(afterRejection.path("deadlines")).isEqualTo(initial.path("deadlines"));
         assertThat(afterRejection.path("readyPlayerIds").size()).isZero();
     }
 

@@ -176,7 +176,7 @@ final class TemporalRiftScenario {
             return http.get(readUri("/games/" + gameId + "/history"), actor);
         }
 
-        // Game-service's participant-scoped score history: the caller's own entitled reasons for every era.
+        // Public marks for every original seat, including after the faction reveal.
         JsonHttpClient.Response getScoreHistory(UUID gameId) {
             return http.get(gameUri("/games/" + gameId + "/scores/history"), actor);
         }
@@ -199,43 +199,43 @@ final class TemporalRiftScenario {
                 UUID sourceOutcomeId,
                 UUID targetOutcomeId) {
             var body = new LinkedHashMap<String, Object>();
-            body.put("actionType", "CARD");
             body.put("cardInstanceId", card.cardInstanceId());
             body.put("targetEventId", targetEventId);
             if (sourceOutcomeId != null) {
                 body.put("sourceOutcomeId", sourceOutcomeId);
             }
             body.put("targetOutcomeId", targetOutcomeId);
-            return http.post(gameUri(roundPath(gameId, eraNumber, roundNumber) + "/actions"), actor, body);
+            return submitPlan(gameId, eraNumber, roundNumber, Map.of("planId", UUID.randomUUID(), "card", body));
         }
 
         JsonHttpClient.Response playCardTargetingPlayer(
                 UUID gameId, int eraNumber, int roundNumber, Card card, UUID targetPlayerId) {
             var body = new LinkedHashMap<String, Object>();
-            body.put("actionType", "CARD");
             body.put("cardInstanceId", card.cardInstanceId());
             body.put("targetPlayerId", targetPlayerId);
-            return http.post(gameUri(roundPath(gameId, eraNumber, roundNumber) + "/actions"), actor, body);
+            return submitPlan(gameId, eraNumber, roundNumber, Map.of("planId", UUID.randomUUID(), "card", body));
         }
 
-        // NULLIFY names one player at grade I and two distinct players at grade II, and carries no other target.
+        // These scenarios counter a card play for each named opponent.
         JsonHttpClient.Response playCardTargetingPlayers(
                 UUID gameId, int eraNumber, int roundNumber, Card card, List<UUID> targetPlayerIds) {
             var body = new LinkedHashMap<String, Object>();
-            body.put("actionType", "CARD");
             body.put("cardInstanceId", card.cardInstanceId());
-            body.put("targetPlayerIds", targetPlayerIds);
-            return http.post(gameUri(roundPath(gameId, eraNumber, roundNumber) + "/actions"), actor, body);
+            body.put(
+                    "nullifyTargets",
+                    targetPlayerIds.stream()
+                            .map(id -> Map.of("playerId", id, "slot", "CARD"))
+                            .toList());
+            return submitPlan(gameId, eraNumber, roundNumber, Map.of("planId", UUID.randomUUID(), "card", body));
         }
 
         // DECOY carries no target, only the card category the round summary shows for it.
         JsonHttpClient.Response playDecoy(
                 UUID gameId, int eraNumber, int roundNumber, Card card, String disguiseCategory) {
             var body = new LinkedHashMap<String, Object>();
-            body.put("actionType", "CARD");
             body.put("cardInstanceId", card.cardInstanceId());
             body.put("disguiseCategory", disguiseCategory);
-            return http.post(gameUri(roundPath(gameId, eraNumber, roundNumber) + "/actions"), actor, body);
+            return submitPlan(gameId, eraNumber, roundNumber, Map.of("planId", UUID.randomUUID(), "card", body));
         }
 
         // List-mode target transport: SCAN is the only card type that uses it, one to three distinct event
@@ -243,15 +243,18 @@ final class TemporalRiftScenario {
         JsonHttpClient.Response playCardTargetingEvents(
                 UUID gameId, int eraNumber, int roundNumber, Card card, List<UUID> targetEventIds) {
             var body = new LinkedHashMap<String, Object>();
-            body.put("actionType", "CARD");
             body.put("cardInstanceId", card.cardInstanceId());
             body.put("targetEventIds", targetEventIds);
-            return http.post(gameUri(roundPath(gameId, eraNumber, roundNumber) + "/actions"), actor, body);
+            return submitPlan(gameId, eraNumber, roundNumber, Map.of("planId", UUID.randomUUID(), "card", body));
         }
 
         JsonHttpClient.Response lockPlan(UUID gameId, int eraNumber, int roundNumber, UUID planId) {
-            return http.post(
-                    gameUri(roundPath(gameId, eraNumber, roundNumber) + "/plan"), actor, Map.of("planId", planId));
+            return submitPlan(gameId, eraNumber, roundNumber, Map.of("planId", planId));
+        }
+
+        private JsonHttpClient.Response submitPlan(
+                UUID gameId, int eraNumber, int roundNumber, Map<String, Object> plan) {
+            return http.post(gameUri(roundPath(gameId, eraNumber, roundNumber) + "/plan"), actor, plan);
         }
 
         JsonHttpClient.Response selectHand(UUID gameId, int eraNumber, List<UUID> keptCardInstanceIds) {
@@ -268,33 +271,30 @@ final class TemporalRiftScenario {
                 UUID targetEventId,
                 UUID targetOutcomeId) {
             var body = new LinkedHashMap<String, Object>();
-            body.put("actionType", "SPECIAL");
             body.put("specialAction", specialAction);
             body.put("targetEventId", targetEventId);
             body.put("targetOutcomeId", targetOutcomeId);
-            return http.post(gameUri(roundPath(gameId, eraNumber, roundNumber) + "/actions"), actor, body);
+            return submitPlan(gameId, eraNumber, roundNumber, Map.of("planId", UUID.randomUUID(), "special", body));
         }
 
-        // TAPESTRY and OBSCURE name no target at all.
-        JsonHttpClient.Response playUntargetedSpecial(
-                UUID gameId, int eraNumber, int roundNumber, String specialAction) {
-            var body = new LinkedHashMap<String, Object>();
-            body.put("actionType", "SPECIAL");
-            body.put("specialAction", specialAction);
-            return http.post(gameUri(roundPath(gameId, eraNumber, roundNumber) + "/actions"), actor, body);
+        // Negative contract probe only. No playable scenario should use this route.
+        JsonHttpClient.Response submitRetiredAction(UUID gameId) {
+            return http.post(
+                    gameUri(roundPath(gameId, 1, 1) + "/actions"),
+                    actor,
+                    Map.of("actionType", "SPECIAL", "specialAction", "OBSCURE"));
         }
 
         JsonHttpClient.Response playSpecialTargetingPlayer(
                 UUID gameId, int eraNumber, int roundNumber, String specialAction, UUID targetPlayerId) {
             var body = new LinkedHashMap<String, Object>();
-            body.put("actionType", "SPECIAL");
             body.put("specialAction", specialAction);
             body.put("targetPlayerId", targetPlayerId);
-            return http.post(gameUri(roundPath(gameId, eraNumber, roundNumber) + "/actions"), actor, body);
+            return submitPlan(gameId, eraNumber, roundNumber, Map.of("planId", UUID.randomUUID(), "special", body));
         }
     }
 
-    // `hand` is the confirmed playable hand and `pendingHand` the unresolved seven-card deal — they are
+    // `hand` is the confirmed playable hand and `pendingHand` the unresolved deal — they are
     // separate fields in the contract, not two states of one field. HandDealt fills only
     // pendingHandSelection; myHand stays empty until HandSelected resolves the choice.
     record PlayerState(
@@ -304,7 +304,8 @@ final class TemporalRiftScenario {
             String myFaction,
             List<Card> hand,
             List<Card> pendingHand,
-            int myScore,
+            int requiredSelectionCount,
+            int myObjectiveMarks,
             List<ActiveEvent> activeEvents,
             List<PlayerView> players,
             List<UUID> pendingPlayerIds,
@@ -320,7 +321,10 @@ final class TemporalRiftScenario {
                     stream(body.path("pendingHandSelection").path("cards"))
                             .map(Card::fromDealt)
                             .toList(),
-                    body.path("myScore").asInt(),
+                    body.path("pendingHandSelection")
+                            .path("requiredSelectionCount")
+                            .asInt(),
+                    requiredMarks(body, "myObjectiveMarks"),
                     stream(body.path("activeEvents")).map(ActiveEvent::from).toList(),
                     stream(body.path("players")).map(PlayerView::from).toList(),
                     stream(body.path("phaseContext").path("actionRoundProgress").path("pendingPlayerIds"))
@@ -332,6 +336,12 @@ final class TemporalRiftScenario {
                                     "PROBABILITY".equals(node.path("kind").asText()))
                             .map(RevealedIntel::from)
                             .toList());
+        }
+
+        boolean hasPendingOffer() {
+            return requiredSelectionCount >= 4
+                    && requiredSelectionCount <= 6
+                    && pendingHand.size() >= requiredSelectionCount;
         }
 
         Optional<RevealedIntel> probabilityIntelFor(UUID eventId) {
@@ -400,11 +410,11 @@ final class TemporalRiftScenario {
         }
     }
 
-    record PlayerView(UUID playerId, int score, String faction) {
+    record PlayerView(UUID playerId, int objectiveMarks, String faction) {
 
         static PlayerView from(JsonNode body) {
             return new PlayerView(
-                    uuid(body, "playerId"), body.path("score").asInt(), nullableText(body.get("faction")));
+                    uuid(body, "playerId"), requiredMarks(body, "objectiveMarks"), nullableText(body.get("faction")));
         }
     }
 
@@ -424,41 +434,37 @@ final class TemporalRiftScenario {
         }
     }
 
-    record PlayerScoreEntry(UUID playerId, int score, String faction) {
+    record PlayerScoreEntry(UUID playerId, int objectiveMarks, String faction) {
         static PlayerScoreEntry from(JsonNode body) {
             return new PlayerScoreEntry(
-                    uuid(body, "playerId"), body.path("score").asInt(), nullableText(body.get("faction")));
+                    uuid(body, "playerId"), requiredMarks(body, "objectiveMarks"), nullableText(body.get("faction")));
         }
     }
 
-    // One era's score changes for the caller; `reason` is omitted by the API when the detail is not entitled.
-    record ScoreHistory(List<EraScoreDeltas> eras) {
-
+    record ScoreHistory(List<EraMarks> eras) {
         static ScoreHistory from(JsonNode body) {
-            return new ScoreHistory(stream(body.path("history"))
-                    .map(era -> new EraScoreDeltas(
-                            era.path("eraNumber").asInt(),
-                            stream(era.path("deltas"))
-                                    .map(delta -> new ScoreDelta(
-                                            uuid(delta, "playerId"),
-                                            delta.path("pointsDelta").asInt(),
-                                            nullableText(delta.get("reason"))))
-                                    .toList()))
+            assertThat(body.propertyNames()).containsExactlyInAnyOrder("gameId", "objectiveMarkHistory");
+            return new ScoreHistory(stream(body.path("objectiveMarkHistory"))
+                    .map(EraMarks::from)
                     .toList());
         }
+    }
 
-        List<ScoreDelta> deltas(int eraNumber, UUID playerId, String reason) {
-            return eras.stream()
-                    .filter(era -> era.eraNumber() == eraNumber)
-                    .flatMap(era -> era.deltas().stream())
-                    .filter(delta -> delta.playerId().equals(playerId) && reason.equals(delta.reason()))
-                    .toList();
+    record EraMarks(int eraNumber, List<Mark> marks) {
+        static EraMarks from(JsonNode era) {
+            assertThat(era.propertyNames()).containsExactlyInAnyOrder("eraNumber", "marks");
+            return new EraMarks(
+                    era.path("eraNumber").asInt(),
+                    stream(era.path("marks")).map(Mark::from).toList());
         }
     }
 
-    record EraScoreDeltas(int eraNumber, List<ScoreDelta> deltas) {}
-
-    record ScoreDelta(UUID playerId, int pointsDelta, String reason) {}
+    record Mark(UUID playerId, int delta, int total) {
+        static Mark from(JsonNode mark) {
+            assertThat(mark.propertyNames()).containsExactlyInAnyOrder("playerId", "delta", "total");
+            return new Mark(uuid(mark, "playerId"), requiredMarks(mark, "delta"), requiredMarks(mark, "total"));
+        }
+    }
 
     record GameHistory(UUID gameId, List<EraHistory> eras) {
 
@@ -535,6 +541,14 @@ final class TemporalRiftScenario {
 
     private static String nullableText(JsonNode node) {
         return node == null || node.isNull() || node.isMissingNode() ? null : node.asText();
+    }
+
+    private static int requiredMarks(JsonNode node, String field) {
+        var marks = node.path(field);
+        if (!marks.isInt() || marks.asInt() < 0) {
+            throw new AssertionError("Missing or invalid objective marks in " + field);
+        }
+        return marks.asInt();
     }
 
     private static boolean requiredBoolean(JsonNode node, String field) {
