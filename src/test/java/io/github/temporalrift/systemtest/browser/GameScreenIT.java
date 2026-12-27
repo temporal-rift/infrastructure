@@ -39,13 +39,47 @@ class GameScreenIT {
     }
 
     @Test
+    void keepsTheRequestedCountIncludingCardsAlreadySelected() {
+        page.setContent("""
+                <section aria-label="Hand selection">
+                  <ul aria-label="Private card offer"></ul>
+                  <button onclick="confirmHand()">Confirm 4 cards</button>
+                </section>
+                <script>
+                  function confirmHand() {
+                    window.confirmed = document.querySelectorAll('[aria-pressed=true]').length;
+                  }
+                  for(let i = 0; i < 6; i++){
+                    const item = document.createElement('li');
+                    const button = document.createElement('button');
+                    button.textContent = 'Card ' + i;
+                    button.setAttribute('aria-pressed', i === 5);
+                    button.onclick = () =>
+                      button.setAttribute('aria-pressed', button.getAttribute('aria-pressed') !== 'true');
+                    item.append(button);
+                    document.querySelector('ul').append(item);
+                  }
+                </script>
+                """);
+        assertThat(screen.isHandKeepOffered()).isTrue();
+        screen.keepRequiredCards();
+        assertThat(page.evaluate("() => window.confirmed")).isEqualTo(4);
+    }
+
+    @Test
     void nullifySelectsTwoDistinctEnabledOpponents() {
         actionBoard("""
                 <fieldset aria-label="Choose a target"><ul aria-label="Players">
                   <li><button disabled>Disconnected player</button></li>
-                  <li><button onclick="pick('second', 2)">Second</button></li>
-                  <li><button onclick="pick('third', 2)">Third</button></li>
+                  <li><button onclick="document.getElementById('second').hidden=false">Second</button></li>
+                  <li><button onclick="document.getElementById('third').hidden=false">Third</button></li>
                 </ul></fieldset>
+                <fieldset id="second" aria-label="Nullify Second slot" hidden>
+                  <button onclick="this.setAttribute('aria-pressed',true); pick('second',2)">Card</button>
+                </fieldset>
+                <fieldset id="third" aria-label="Nullify Third slot" hidden>
+                  <button onclick="this.setAttribute('aria-pressed',true); pick('third',2)">Card</button>
+                </fieldset>
                 """);
         assertThat(screen.submitFirstAvailableAction(false)).isEqualTo(GameScreen.ActionSubmission.CARD);
         assertThat(chosenTargets()).containsExactly("second", "third");
@@ -270,30 +304,35 @@ class GameScreenIT {
                   const send = (path, body) => fetch(path, {
                     method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
                   });
-                  await send('/api/v1/games/game/eras/1/rounds/1/actions', {
-                    actionType: 'CARD', cardInstanceId: 'rejected'
+                  await send('/api/v1/games/game/eras/1/rounds/1/plan', {
+                    planId: 'invalid', card: {cardInstanceId: 'rejected'}
                   });
-                  await send('/api/v1/games/game/eras/1/rounds/1/actions', {
-                    actionType: 'SPECIAL', specialAction: 'OBSCURE'
+                  await send('/api/v1/games/game/eras/1/rounds/1/plan', {
+                    planId: 'valid', special: {specialAction: 'OBSCURE'}
                   });
+                  await send('/api/v1/games/game/eras/1/rounds/2/plan', {
+                    planId: 'both', card: {cardInstanceId: 'owned'}, special: {specialAction: 'OBSCURE'}
+                  });
+                  await send('/api/v1/games/game/eras/1/rounds/3/plan', {planId: 'empty'});
+                  await send('/api/v1/games/game/eras/1/declarations', {specialAction: 'RALLY'});
                   await send('/api/v1/games/game/eras/1/declarations', {specialAction: 'RALLY'});
                 }
                 """);
-        assertThat(recorder.acceptedActionTypes()).containsExactly("SPECIAL");
-        assertThat(recorder.acceptedActionCount()).isEqualTo(1);
+        assertThat(recorder.acceptedActionTypes()).containsExactlyInAnyOrder("CARD", "SPECIAL", "PASS");
+        assertThat(recorder.acceptedPlanCount()).isEqualTo(3);
         assertThat(recorder.hasAcceptedDeclaration()).isTrue();
     }
 
     private void actionBoard(String targets) {
         page.setContent("""
-                <section aria-label="Your action">
-                  <p>Era 1 · Round 1 · one card or one special this round, or pass</p>
+                <section aria-label="Your round plan">
+                  <p>Era 1 · Round 1 · one card and one faction special, either optional</p>
                   <ul aria-label="Hand"><li><button onclick="
                     document.getElementById('targets').hidden=false">Playable card</button></li></ul>
                   <ul aria-label="Faction specials"></ul>
                   <div id="targets" hidden>%s</div>
                   <button id="confirm" disabled onclick="this.parentElement.innerHTML=
-                    'Your action is submitted for this round. Private until round closure.'">Confirm action</button>
+                    'Your round plan is locked.'">Commit round plan</button>
                   <button onclick="document.getElementById('confirm').disabled=false">Pass</button>
                 </section>
                 <script>

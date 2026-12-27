@@ -26,6 +26,7 @@ final class GameScreen {
     private static final int PROBE_TIMEOUT_MS = 2000;
     private static final long RESULTS_REFRESH_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(10);
     private static final Pattern GAME_PAGE_PATH = Pattern.compile("/games/[A-Za-z0-9_-]+");
+    private static final String COMMIT_PLAN = "Commit round plan";
 
     private final Page page;
     private long lastResultsRefreshNanos;
@@ -117,36 +118,42 @@ final class GameScreen {
         return GAME_PAGE_PATH.matcher(currentPath()).matches();
     }
 
-    // --- Seven-to-five hand keep -----------------------------------------
+    private static final Pattern KEEP_COUNT = Pattern.compile("Confirm ([4-6]) cards");
 
     boolean isHandKeepOffered() {
-        var section = handSelectionSection();
-        return section.getByLabel("Private card offer").locator("li button").count() > 0
-                && section.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Confirm five cards"))
+        return handSelectionSection()
+                                .getByLabel("Private card offer")
+                                .locator("li button")
                                 .count()
-                        > 0;
+                        > 0
+                && confirmHand().count() > 0;
     }
 
     private Locator handSelectionSection() {
         return page.getByLabel("Hand selection");
     }
 
-    void keepFirstFiveOfferedCards() {
+    private Locator confirmHand() {
+        return handSelectionSection().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName(KEEP_COUNT));
+    }
+
+    void keepRequiredCards() {
         try {
-            var section = handSelectionSection();
-            var cards = section.getByLabel("Private card offer").locator("li button");
-            for (int i = 0; i < 5; i++) {
-                cards.nth(i).click();
+            var confirm = confirmHand();
+            var count = KEEP_COUNT.matcher(safeInnerText(confirm));
+            if (!count.matches()) {
+                return;
             }
-            section.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Confirm five cards"))
-                    .click();
+            int required = Integer.parseInt(count.group(1));
+            var offer = handSelectionSection().getByLabel("Private card offer");
+            var selected = offer.locator("button[aria-pressed='true']");
+            var unselected = offer.locator("button[aria-pressed='false']");
+            for (int i = selected.count(); i < required; i++) {
+                unselected.first().click();
+            }
+            confirm.click();
         } catch (TimeoutError e) {
-            // The hand-selection timer keeps the first five itself and removes the offer mid-click.
-            if (handSelectionSection()
-                            .getByLabel("Private card offer")
-                            .locator("li button")
-                            .count()
-                    > 0) {
+            if (isHandKeepOffered()) {
                 throw e;
             }
         }
@@ -155,28 +162,24 @@ final class GameScreen {
     // --- Action round ----------------------------------------------------
 
     private Locator actionSection() {
-        return page.getByLabel("Your action");
+        return page.getByLabel("Your round plan");
     }
 
     boolean hasOpenActionRound() {
         return actionSection()
-                        .getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Confirm action"))
+                        .getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName(COMMIT_PLAN))
                         .count()
                 > 0;
     }
 
-    /** "Era {n} · Round {m} · one card or one special this round" — used to prove a round actually
-     * advanced (e.g. after a timeout) rather than merely re-rendering the same one. */
+    /** The prompt identifies the era and round across re-renders. */
     String currentRoundLabel() {
         var label = actionSection().locator("p").first();
         return label.count() > 0 ? safeInnerText(label) : "";
     }
 
     boolean hasSubmittedAction() {
-        return actionSection()
-                        .getByText("Your action is submitted for this round.")
-                        .count()
-                > 0;
+        return actionSection().getByText("Your round plan is locked.").count() > 0;
     }
 
     /**
@@ -223,7 +226,7 @@ final class GameScreen {
                 AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Pass").setExact(true));
         var confirm = section.getByRole(
                 AriaRole.BUTTON,
-                new Locator.GetByRoleOptions().setName("Confirm action").setExact(true));
+                new Locator.GetByRoleOptions().setName(COMMIT_PLAN).setExact(true));
         return safeClick(pass) && safeIsEnabled(confirm) && safeClick(confirm)
                 ? ActionSubmission.PASS
                 : ActionSubmission.NONE;
@@ -231,7 +234,7 @@ final class GameScreen {
 
     private ActionSubmission submitFirstCompletableOption(
             Locator section, Locator options, ActionSubmission actionType) {
-        var confirm = section.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Confirm action"));
+        var confirm = section.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName(COMMIT_PLAN));
         for (int i = 0; i < options.count(); i++) {
             var option = options.nth(i);
             if (!safeIsEnabled(option)) {
@@ -287,7 +290,7 @@ final class GameScreen {
             if (outcomeButton != null) {
                 return safeClick(outcomeButton);
             }
-            var confirm = section.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Confirm action"));
+            var confirm = section.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName(COMMIT_PLAN));
             for (int i = 1; i < eventButtons.count() && !safeIsEnabled(confirm); i++) {
                 if (safeIsEnabled(eventButtons.nth(i)) && !safeClick(eventButtons.nth(i))) {
                     return false;
@@ -296,10 +299,22 @@ final class GameScreen {
             return true;
         }
         var playerButtons = targetPicker.getByLabel("Players").getByRole(AriaRole.BUTTON);
-        var confirm = section.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Confirm action"));
+        var confirm = section.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName(COMMIT_PLAN));
         for (int i = 0; i < playerButtons.count() && !safeIsEnabled(confirm); i++) {
             var playerButton = playerButtons.nth(i);
-            if (safeIsEnabled(playerButton) && !safeClick(playerButton)) {
+            if (safeIsEnabled(playerButton) && (!safeClick(playerButton) || !selectNullifySlots(section))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean selectNullifySlots(Locator section) {
+        var slots = section.locator("fieldset[aria-label^='Nullify '][aria-label$=' slot']:visible");
+        for (int i = 0; i < slots.count(); i++) {
+            var slot = slots.nth(i);
+            if (slot.locator("button[aria-pressed='true']").count() == 0
+                    && !safeClick(slot.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Card")))) {
                 return false;
             }
         }
