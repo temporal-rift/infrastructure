@@ -224,6 +224,11 @@ final class TemporalRiftScenario {
             return http.post(gameUri(roundPath(gameId, eraNumber, roundNumber) + "/actions"), actor, body);
         }
 
+        JsonHttpClient.Response lockPlan(UUID gameId, int eraNumber, int roundNumber, UUID planId) {
+            return http.post(
+                    gameUri(roundPath(gameId, eraNumber, roundNumber) + "/plan"), actor, Map.of("planId", planId));
+        }
+
         JsonHttpClient.Response selectHand(UUID gameId, int eraNumber, List<UUID> keptCardInstanceIds) {
             var body = new LinkedHashMap<String, Object>();
             body.put("keptCardInstanceIds", keptCardInstanceIds);

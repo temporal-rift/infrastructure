@@ -197,6 +197,7 @@
                                          (e.g. systemtest/security/) can never change what this profile runs. -->
                                     <includes>
                                         <include>**/TemporalRiftSystemIT.java</include>
+                                        <include>**/ObjectiveRoundIT.java</include>
                                     </includes>
                                 </configuration>
                             </execution>
