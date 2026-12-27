@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.UUID;
-import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -17,9 +16,9 @@ class ObjectiveRoundIT {
     void acceptedPlanIsPrivateAndIdempotentAcrossRoundClose() {
         var host = Actor.named("Host");
         var players = List.of(host, Actor.named("Second"), Actor.named("Third"));
-        var gameId = startGame(players);
-        int selected = selectHand(host, gameId);
-        players.stream().skip(1).forEach(player -> selectHand(player, gameId));
+        var gameId = scenario.startGame(players);
+        int selected = scenario.selectHand(host, gameId);
+        players.stream().skip(1).forEach(player -> scenario.selectHand(player, gameId));
         assertRetiredActionLeavesStateIntact(host, gameId, selected);
 
         var planId = UUID.randomUUID();
@@ -104,32 +103,6 @@ class ObjectiveRoundIT {
             assertThat(row.path("objectiveMarks").asInt(-1)).isZero();
             assertThat(row.has("score") || row.has("matchPoints")).isFalse();
         }
-    }
-
-    private UUID startGame(List<Actor> players) {
-        var host = scenario.as(players.getFirst());
-        var lobby = host.createLobby().assertStatus(201).body();
-        var lobbyId = UUID.fromString(lobby.path("lobbyId").asText());
-        players.stream()
-                .skip(1)
-                .forEach(player -> scenario.as(player).joinLobby(lobbyId).assertStatus(200));
-        var started = host.startGame(lobbyId).assertStatus(202).body();
-        return UUID.fromString(started.path("gameId").asText());
-    }
-
-    private int selectHand(Actor player, UUID gameId) {
-        var state = scenario.awaitPlayerStateBody(
-                player, gameId, view -> view.hasNonNull("pendingHandSelection"), "private deal");
-        var offer = state.path("pendingHandSelection");
-        var cards = offer.path("cards");
-        int count = offer.path("requiredSelectionCount").asInt();
-        assertThat(count).isBetween(4, Math.min(6, cards.size()));
-        var ids = IntStream.range(0, count)
-                .mapToObj(index ->
-                        UUID.fromString(cards.get(index).path("cardInstanceId").asText()))
-                .toList();
-        scenario.as(player).selectHand(gameId, 1, ids).assertStatus(202);
-        return count;
     }
 
     private JsonNode lock(Actor player, UUID gameId, UUID planId) {

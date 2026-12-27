@@ -32,6 +32,11 @@ on:
   # and still report green, never having built the branch someone meant to test.
   workflow_dispatch:
     inputs:
+      lineup_rounds:
+        description: Run the first round for all 16 faction lineups in isolation
+        type: boolean
+        required: false
+        default: false
       service:
         description: >-
           Service under test. Leave as `all` to run every repository at its default branch.
@@ -197,7 +202,24 @@ jobs:
           done) &
           echo $! > monitor.pid
 
+      - name: Install PyYAML for lineup rules
+        if: inputs.lineup_rounds
+        run: 'python3 -m pip install --disable-pip-version-check --quiet --only-binary :all: pyyaml==6.0.3'
+
+      - name: Check every first-round lineup
+        if: inputs.lineup_rounds
+        working-directory: infrastructure
+        run: |
+          python3 -c 'from itertools import combinations
+          for size in (3, 4, 5):
+              for table in combinations("EPRWA", size):
+                  print("".join(table))' > lineups.txt
+          mapfile -t tables < lineups.txt
+          test "${#tables[@]}" -eq 16
+          bash scripts/check-lineup.sh "${tables[@]}"
+
       - name: Run system E2E
+        if: ${{ !inputs.lineup_rounds }}
         id: system
         working-directory: infrastructure
         run: mvn --batch-mode verify -Pe2e
@@ -213,7 +235,7 @@ jobs:
       # (stop-system-under-test is also after:integration-test, and the workflow's own teardown step
       # below hasn't run yet), so a direct fallback capture here can still reach live containers.
       - name: Collect diagnostics
-        if: failure()
+        if: failure() && !inputs.lineup_rounds
         working-directory: infrastructure
         run: |
           mkdir -p ../e2e-diagnostics
@@ -236,7 +258,7 @@ jobs:
           cp resource-stats.txt e2e-diagnostics/resource-stats.txt 2>/dev/null || true
 
       - name: Upload diagnostics
-        if: failure()
+        if: failure() && !inputs.lineup_rounds
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: system-e2e-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
@@ -248,7 +270,7 @@ jobs:
       # Scoped to the `temporal-rift-e2e` project name, so it removes exactly what this run created and
       # cannot touch any other Compose project on the runner.
       - name: Tear down system under test
-        if: always()
+        if: always() && !inputs.lineup_rounds
         working-directory: infrastructure
         run: |
           docker compose -p temporal-rift-e2e -f compose.yml -f src/test/resources/compose.e2e.yml \

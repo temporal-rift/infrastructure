@@ -21,11 +21,20 @@ final class TestJwt {
     private TestJwt() {}
 
     static String forPlayer(UUID playerId) {
+        return issue(playerId, "play");
+    }
+
+    static String forController(UUID operatorId) {
+        return issue(operatorId, "simulation:control");
+    }
+
+    private static String issue(UUID playerId, String scope) {
         var now = Instant.now();
         var header = encodeJson(Map.of("alg", "RS256", "typ", "JWT", "kid", "temporal-rift-e2e"));
         var claims = encodeJson(Map.of(
                 "iss", "http://e2e-auth",
                 "sub", playerId.toString(),
+                "scope", scope,
                 "iat", now.getEpochSecond(),
                 "exp", now.plusSeconds(3600).getEpochSecond()));
         var signingInput = header + "." + claims;

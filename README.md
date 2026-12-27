@@ -300,6 +300,23 @@ docker compose -p temporal-rift-e2e -f compose.yml -f src/test/resources/compose
 The OIDC private key under `src/test/resources/oidc/` is deliberately checked-in test material. It signs only the
 short-lived tokens accepted by the isolated `e2e-auth` container and must never be used by a deployed environment.
 
+### Verify faction lineups
+
+Run `bash scripts/check-lineup.sh EPR` from the same workspace as the system tests, with the
+same image build credentials and Python with PyYAML. Choose three to five distinct initials in
+the order E (Erasers), P (Prophets), R (Revisionists), W (Weavers), A (Activists).
+For example, `EPRWA` selects all five. Pass several lineups in one invocation to build the images
+once and recreate the containers and volumes between cases. Run only one invocation at a time
+because the host ports are fixed. To run all 16 first-round checks on the same images, select
+the `lineup_rounds` option in the manual System E2E workflow. Ordinary system and PR runs do
+not start these fixtures.
+
+The script creates a fresh Compose project and uses the isolated control API to pin the seats,
+seed and resolved rules. Each player joins via REST, selects the requested hand size and locks an
+empty plan. Kafka settlement must advance all players to round two. A participant must be unable
+to configure any service. The script removes the project on exit. This check covers the initial
+round only. It does not certify faction objectives, contested actions or five-era results.
+
 ### Continuous enforcement
 
 `.github/workflows/system-e2e.yml` runs the same `mvn verify -Pe2e` command in CI.
