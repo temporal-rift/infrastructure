@@ -20,22 +20,7 @@ class ObjectiveRoundIT {
         var gameId = startGame(players);
         int selected = selectHand(host, gameId);
         players.stream().skip(1).forEach(player -> selectHand(player, gameId));
-        // The per-player availability report can arrive after the public round opening.
-        var initial = scenario.awaitPlayerStateBody(
-                host,
-                gameId,
-                state -> isFirstEraRound(state, 1) && state.hasNonNull("mySpecialAvailability"),
-                "first round with the player's availability report");
-        assertThat(initial.path("myHand").size()).isEqualTo(selected);
-        assertThat(scenario.as(host)
-                        .playUntargetedSpecial(gameId, 1, 1, "OBSCURE")
-                        .status())
-                .isEqualTo(404);
-        var afterRejection = awaitRound(host, gameId, 1);
-        assertThat(afterRejection.path("myHand")).isEqualTo(initial.path("myHand"));
-        assertThat(afterRejection.path("myRoundPlan")).isEqualTo(initial.path("myRoundPlan"));
-        assertThat(afterRejection.path("mySpecialAvailability")).isEqualTo(initial.path("mySpecialAvailability"));
-        assertThat(afterRejection.path("readyPlayerIds").size()).isZero();
+        assertRetiredActionLeavesStateIntact(host, gameId, selected);
 
         var planId = UUID.randomUUID();
         var receipt = lock(host, gameId, planId);
@@ -66,6 +51,36 @@ class ObjectiveRoundIT {
         players.stream().skip(1).forEach(player -> lock(player, gameId, UUID.randomUUID()));
         awaitRound(host, gameId, 2);
         assertThat(lock(host, gameId, planId)).isEqualTo(receipt);
+        assertSecondRoundState(players, gameId);
+        var nextId = UUID.randomUUID();
+        var next = scenario.as(host)
+                .lockPlan(gameId, 1, 2, nextId)
+                .assertStatus(202)
+                .body();
+        assertThat(next.path("planId").asText()).isEqualTo(nextId.toString());
+        assertThat(next.path("status").asText()).isEqualTo("LOCKED");
+    }
+
+    private void assertRetiredActionLeavesStateIntact(Actor host, UUID gameId, int selected) {
+        // The per-player availability report can arrive after the public round opening.
+        var initial = scenario.awaitPlayerStateBody(
+                host,
+                gameId,
+                state -> isFirstEraRound(state, 1) && state.hasNonNull("mySpecialAvailability"),
+                "first round with the player's availability report");
+        assertThat(initial.path("myHand").size()).isEqualTo(selected);
+        assertThat(scenario.as(host)
+                        .playUntargetedSpecial(gameId, 1, 1, "OBSCURE")
+                        .status())
+                .isEqualTo(404);
+        var afterRejection = awaitRound(host, gameId, 1);
+        assertThat(afterRejection.path("myHand")).isEqualTo(initial.path("myHand"));
+        assertThat(afterRejection.path("myRoundPlan")).isEqualTo(initial.path("myRoundPlan"));
+        assertThat(afterRejection.path("mySpecialAvailability")).isEqualTo(initial.path("mySpecialAvailability"));
+        assertThat(afterRejection.path("readyPlayerIds").size()).isZero();
+    }
+
+    private void assertSecondRoundState(List<Actor> players, UUID gameId) {
         for (var player : players) {
             var state = awaitRound(player, gameId, 2);
             assertThat(state.path("readyPlayerIds").size()).isZero();
@@ -76,13 +91,6 @@ class ObjectiveRoundIT {
             assertUnbankedRoster(state.path("players"), players);
             assertUnbankedRoster(scores.path("scores"), players);
         }
-        var nextId = UUID.randomUUID();
-        var next = scenario.as(host)
-                .lockPlan(gameId, 1, 2, nextId)
-                .assertStatus(202)
-                .body();
-        assertThat(next.path("planId").asText()).isEqualTo(nextId.toString());
-        assertThat(next.path("status").asText()).isEqualTo("LOCKED");
     }
 
     private static void assertUnbankedRoster(JsonNode rows, List<Actor> players) {
