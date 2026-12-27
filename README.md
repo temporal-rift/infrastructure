@@ -277,7 +277,7 @@ Prerequisites:
 - Docker with Compose v2.24.4 or newer (the test override uses the Compose `!override` tag)
 - Maven 4.0.0-rc-7 or newer
 - JDK 26 selected through `JAVA_HOME` and first on `PATH`
-- host ports `18080`, `18082`, `15341`, `22201`, `19092`, `19308`, and `19411` available
+- host ports `18080`, `18082`, `15341`, `22201`, `19092`, `19308`, and `19411` available, plus `18081` for lineups
 
 Run from this repository:
 
@@ -316,6 +316,11 @@ seed and resolved rules. Each player joins via REST, selects the requested hand 
 empty plan. Kafka settlement must advance all players to round two. A participant must be unable
 to configure any service. The script removes the project on exit. This check covers the initial
 round only. It does not certify faction objectives, contested actions or five-era results.
+
+Lineup tests also bind Timeline to loopback port `18081`. If interrupted, check that the run
+has stopped and run `bash scripts/cleanup-lineup.sh` before retrying. It uses the project name
+recorded under `target/lineups`. Failure diagnostics include the lineup, service status, exception
+counts and test locations. Raw logs and private payloads stay out of the artifact.
 
 ### Continuous enforcement
 

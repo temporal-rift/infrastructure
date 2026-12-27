@@ -22,11 +22,17 @@ export SIMULATION_LANE=lineup JWT_ISSUER_URI=http://e2e-auth
 # Unique project so teardown can only remove resources owned by this invocation.
 project="lineup-$("$python" -c 'import uuid; print(uuid.uuid4().hex)')"
 compose=(docker compose -p "$project" -f compose.yml -f src/test/resources/compose.e2e.yml -f src/test/resources/compose.lineup.yml)
-trap '"${compose[@]}" down --volumes --rmi local' EXIT
+mkdir -p target/lineups
+if ! (set -o noclobber; printf '%s\n' "$project" > target/lineups/project); then
+  echo "An existing lineup project needs attention. Check whether it is running before cleanup." >&2
+  exit 1
+fi
+trap 'bash scripts/cleanup-lineup.sh "$?"' EXIT
 mvn -B -ntp -Pe2e test-compile
 "${compose[@]}" build
 for lineup in "$@"; do
   export SIMULATION_EXPERIMENT="$lineup"
+  printf '%s\n' "$lineup" > target/lineups/current
   SIMULATION_CASE="$("$python" -c 'import sys,uuid; print(uuid.uuid5(uuid.NAMESPACE_URL, "urn:temporal-rift:lineup:"+sys.argv[1]))' "$lineup")"
   export SIMULATION_CASE
   manifest="target/lineups/$lineup/manifest.json"

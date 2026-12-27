@@ -234,6 +234,16 @@ jobs:
       # exactly when there's most to diagnose. Nothing has torn the stack down at that point either
       # (stop-system-under-test is also after:integration-test, and the workflow's own teardown step
       # below hasn't run yet), so a direct fallback capture here can still reach live containers.
+      - name: Recover interrupted lineup and collect diagnostics
+        if: always() && inputs.lineup_rounds
+        working-directory: infrastructure
+        run: |
+          bash scripts/cleanup-lineup.sh
+          if [[ -d target/lineups/diagnostics ]]; then
+            mkdir -p ../e2e-diagnostics
+            cp -r target/lineups/diagnostics ../e2e-diagnostics/lineup
+          fi
+
       - name: Collect diagnostics
         if: failure() && !inputs.lineup_rounds
         working-directory: infrastructure
@@ -258,7 +268,7 @@ jobs:
           cp resource-stats.txt e2e-diagnostics/resource-stats.txt 2>/dev/null || true
 
       - name: Upload diagnostics
-        if: failure() && !inputs.lineup_rounds
+        if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: system-e2e-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
