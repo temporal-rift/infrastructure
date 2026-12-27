@@ -32,6 +32,11 @@ on:
   # and still report green, never having built the branch someone meant to test.
   workflow_dispatch:
     inputs:
+      lineup_rounds:
+        description: Run the first round for all 16 faction lineups in isolation
+        type: boolean
+        required: false
+        default: false
       service:
         description: >-
           Service under test. Leave as `all` to run every repository at its default branch.
@@ -197,7 +202,24 @@ jobs:
           done) &
           echo $! > monitor.pid
 
+      - name: Install PyYAML for lineup rules
+        if: inputs.lineup_rounds
+        run: 'python3 -m pip install --disable-pip-version-check --quiet --only-binary :all: pyyaml==6.0.3'
+
+      - name: Check every first-round lineup
+        if: inputs.lineup_rounds
+        working-directory: infrastructure
+        run: |
+          python3 -c 'from itertools import combinations
+          for size in (3, 4, 5):
+              for table in combinations("EPRWA", size):
+                  print("".join(table))' > lineups.txt
+          mapfile -t tables < lineups.txt
+          test "${#tables[@]}" -eq 16
+          bash scripts/check-lineup.sh "${tables[@]}"
+
       - name: Run system E2E
+        if: ${{ !inputs.lineup_rounds }}
         id: system
         working-directory: infrastructure
         run: mvn --batch-mode verify -Pe2e
@@ -212,8 +234,18 @@ jobs:
       # exactly when there's most to diagnose. Nothing has torn the stack down at that point either
       # (stop-system-under-test is also after:integration-test, and the workflow's own teardown step
       # below hasn't run yet), so a direct fallback capture here can still reach live containers.
+      - name: Recover interrupted lineup and collect diagnostics
+        if: always() && inputs.lineup_rounds
+        working-directory: infrastructure
+        run: |
+          bash scripts/cleanup-lineup.sh
+          if [[ -d target/lineups/diagnostics ]]; then
+            mkdir -p ../e2e-diagnostics
+            cp -r target/lineups/diagnostics ../e2e-diagnostics/lineup
+          fi
+
       - name: Collect diagnostics
-        if: failure()
+        if: failure() && !inputs.lineup_rounds
         working-directory: infrastructure
         run: |
           mkdir -p ../e2e-diagnostics
@@ -248,7 +280,7 @@ jobs:
       # Scoped to the `temporal-rift-e2e` project name, so it removes exactly what this run created and
       # cannot touch any other Compose project on the runner.
       - name: Tear down system under test
-        if: always()
+        if: always() && !inputs.lineup_rounds
         working-directory: infrastructure
         run: |
           docker compose -p temporal-rift-e2e -f compose.yml -f src/test/resources/compose.e2e.yml \

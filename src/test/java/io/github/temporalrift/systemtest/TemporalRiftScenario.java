@@ -13,6 +13,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
@@ -25,6 +26,30 @@ final class TemporalRiftScenario {
     private static final Duration TRANSITION_TIMEOUT = Duration.ofSeconds(180);
 
     private final JsonHttpClient http = new JsonHttpClient();
+
+    UUID startGame(List<Actor> players) {
+        var host = as(players.getFirst());
+        var lobby = host.createLobby().assertStatus(201).body();
+        var lobbyId = UUID.fromString(lobby.path("lobbyId").asText());
+        players.stream().skip(1).forEach(player -> as(player).joinLobby(lobbyId).assertStatus(200));
+        var started = host.startGame(lobbyId).assertStatus(202).body();
+        return UUID.fromString(started.path("gameId").asText());
+    }
+
+    int selectHand(Actor player, UUID gameId) {
+        var state =
+                awaitPlayerStateBody(player, gameId, view -> view.hasNonNull("pendingHandSelection"), "private deal");
+        var offer = state.path("pendingHandSelection");
+        var cards = offer.path("cards");
+        int count = offer.path("requiredSelectionCount").asInt();
+        assertThat(count).isBetween(4, Math.min(6, cards.size()));
+        var ids = IntStream.range(0, count)
+                .mapToObj(index ->
+                        UUID.fromString(cards.get(index).path("cardInstanceId").asText()))
+                .toList();
+        as(player).selectHand(gameId, 1, ids).assertStatus(202);
+        return count;
+    }
 
     ActorActions as(Actor actor) {
         return new ActorActions(actor);

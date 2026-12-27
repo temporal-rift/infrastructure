@@ -277,7 +277,7 @@ Prerequisites:
 - Docker with Compose v2.24.4 or newer (the test override uses the Compose `!override` tag)
 - Maven 4.0.0-rc-7 or newer
 - JDK 26 selected through `JAVA_HOME` and first on `PATH`
-- host ports `18080`, `18082`, `15341`, `22201`, `19092`, `19308`, and `19411` available
+- host ports `18080`, `18082`, `15341`, `22201`, `19092`, `19308`, and `19411` available, plus `18081` for lineups
 
 Run from this repository:
 
@@ -299,6 +299,28 @@ docker compose -p temporal-rift-e2e -f compose.yml -f src/test/resources/compose
 
 The OIDC private key under `src/test/resources/oidc/` is deliberately checked-in test material. It signs only the
 short-lived tokens accepted by the isolated `e2e-auth` container and must never be used by a deployed environment.
+
+### Verify faction lineups
+
+Run `bash scripts/check-lineup.sh EPR` from the same workspace as the system tests, with the
+same image build credentials and Python with PyYAML. Choose three to five distinct initials in
+the order E (Erasers), P (Prophets), R (Revisionists), W (Weavers), A (Activists).
+For example, `EPRWA` selects all five. Pass several lineups in one invocation to build the images
+once and recreate the containers and volumes between cases. Run only one invocation at a time
+because the host ports are fixed. To run all 16 first-round checks on the same images, select
+the `lineup_rounds` option in the manual System E2E workflow. Ordinary system and PR runs do
+not start these fixtures.
+
+The script creates a fresh Compose project and uses the isolated control API to pin the seats,
+seed and resolved rules. Each player joins via REST, selects the requested hand size and locks an
+empty plan. Kafka settlement must advance all players to round two. A participant must be unable
+to configure any service. The script removes the project on exit. This check covers the initial
+round only. It does not certify faction objectives, contested actions or five-era results.
+
+Lineup tests also bind Timeline to loopback port `18081`. If interrupted, check that the run
+has stopped and run `bash scripts/cleanup-lineup.sh` before retrying. It uses the project name
+recorded under `target/lineups`. Failure diagnostics include the lineup, service status, exception
+counts and test locations. Raw logs and private payloads stay out of the artifact.
 
 ### Continuous enforcement
 

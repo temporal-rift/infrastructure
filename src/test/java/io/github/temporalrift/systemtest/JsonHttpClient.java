@@ -30,6 +30,13 @@ final class JsonHttpClient {
                 .build());
     }
 
+    Response put(URI uri, Actor actor, Object body) {
+        return exchange(request(uri, actor)
+                .header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofByteArray(objectMapper.writeValueAsBytes(body)))
+                .build());
+    }
+
     Response delete(URI uri, Actor actor) {
         return exchange(request(uri, actor).DELETE().build());
     }

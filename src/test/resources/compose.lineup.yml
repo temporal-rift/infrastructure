@@ -1,0 +1,17 @@
+# Use only with the isolated E2E issuer and a fresh project for each lineup.
+services:
+  game-service:
+    environment:
+      GAME_SIMULATION_ENABLED: "true"
+    ports: !override
+      - "127.0.0.1:18080:8080"
+  timeline-service:
+    environment:
+      GAME_SIMULATION_ENABLED: "true"
+    ports: !override
+      - "127.0.0.1:18081:8080"
+  read-service:
+    environment:
+      GAME_SIMULATION_ENABLED: "true"
+    ports: !override
+      - "127.0.0.1:18082:8080"
