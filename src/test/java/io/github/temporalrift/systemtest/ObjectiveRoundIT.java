@@ -18,8 +18,15 @@ class ObjectiveRoundIT {
         var host = Actor.named("Host");
         var players = List.of(host, Actor.named("Second"), Actor.named("Third"));
         var gameId = startGame(players);
-        players.forEach(player -> selectHand(player, gameId));
-        var initial = awaitRound(host, gameId, 1);
+        int selected = selectHand(host, gameId);
+        players.stream().skip(1).forEach(player -> selectHand(player, gameId));
+        // The per-player availability report can arrive after the public round opening.
+        var initial = scenario.awaitPlayerStateBody(
+                host,
+                gameId,
+                state -> isFirstEraRound(state, 1) && state.hasNonNull("mySpecialAvailability"),
+                "first round with the player's availability report");
+        assertThat(initial.path("myHand").size()).isEqualTo(selected);
         assertThat(scenario.as(host)
                         .playUntargetedSpecial(gameId, 1, 1, "OBSCURE")
                         .status())
@@ -27,6 +34,7 @@ class ObjectiveRoundIT {
         var afterRejection = awaitRound(host, gameId, 1);
         assertThat(afterRejection.path("myHand")).isEqualTo(initial.path("myHand"));
         assertThat(afterRejection.path("myRoundPlan")).isEqualTo(initial.path("myRoundPlan"));
+        assertThat(afterRejection.path("mySpecialAvailability")).isEqualTo(initial.path("mySpecialAvailability"));
         assertThat(afterRejection.path("readyPlayerIds").size()).isZero();
 
         var planId = UUID.randomUUID();
@@ -51,7 +59,9 @@ class ObjectiveRoundIT {
                     "an opponent sees exactly one ready seat");
             assertThat(view.path("readyPlayerIds").get(0).asText())
                     .isEqualTo(host.playerId().toString());
-            assertThat(view.toString().contains(planId.toString())).isFalse();
+            assertThat(view.toString())
+                    .withFailMessage("An opponent recovered another player's plan identifier")
+                    .doesNotContain(planId.toString());
         }
         players.stream().skip(1).forEach(player -> lock(player, gameId, UUID.randomUUID()));
         awaitRound(host, gameId, 2);
@@ -60,6 +70,31 @@ class ObjectiveRoundIT {
             var state = awaitRound(player, gameId, 2);
             assertThat(state.path("readyPlayerIds").size()).isZero();
             assertThat(state.path("myRoundPlan").hasNonNull("planId")).isFalse();
+            var scores = scenario.as(player).getScores(gameId).assertStatus(200).body();
+            assertThat(state.path("myObjectiveMarks").asInt(-1)).isZero();
+            assertThat(state.has("myScore")).isFalse();
+            assertUnbankedRoster(state.path("players"), players);
+            assertUnbankedRoster(scores.path("scores"), players);
+        }
+        var nextId = UUID.randomUUID();
+        var next = scenario.as(host)
+                .lockPlan(gameId, 1, 2, nextId)
+                .assertStatus(202)
+                .body();
+        assertThat(next.path("planId").asText()).isEqualTo(nextId.toString());
+        assertThat(next.path("status").asText()).isEqualTo("LOCKED");
+    }
+
+    private static void assertUnbankedRoster(JsonNode rows, List<Actor> players) {
+        assertThat(rows.size()).isEqualTo(players.size());
+        var expected =
+                players.stream().map(actor -> actor.playerId().toString()).toList();
+        assertThat(rows.values())
+                .extracting(row -> row.path("playerId").asText())
+                .containsExactlyInAnyOrderElementsOf(expected);
+        for (var row : rows) {
+            assertThat(row.path("objectiveMarks").asInt(-1)).isZero();
+            assertThat(row.has("score") || row.has("matchPoints")).isFalse();
         }
     }
 
@@ -74,7 +109,7 @@ class ObjectiveRoundIT {
         return UUID.fromString(started.path("gameId").asText());
     }
 
-    private void selectHand(Actor player, UUID gameId) {
+    private int selectHand(Actor player, UUID gameId) {
         var state = scenario.awaitPlayerStateBody(
                 player, gameId, view -> view.hasNonNull("pendingHandSelection"), "private deal");
         var offer = state.path("pendingHandSelection");
@@ -86,6 +121,7 @@ class ObjectiveRoundIT {
                         UUID.fromString(cards.get(index).path("cardInstanceId").asText()))
                 .toList();
         scenario.as(player).selectHand(gameId, 1, ids).assertStatus(202);
+        return count;
     }
 
     private JsonNode lock(Actor player, UUID gameId, UUID planId) {
@@ -97,10 +133,11 @@ class ObjectiveRoundIT {
 
     private JsonNode awaitRound(Actor player, UUID gameId, int round) {
         return scenario.awaitPlayerStateBody(
-                player,
-                gameId,
-                state -> state.path("eraNumber").asInt() == 1
-                        && ("ACTION_ROUND_" + round).equals(state.path("phase").asText()),
-                "first era action round " + round);
+                player, gameId, state -> isFirstEraRound(state, round), "first era action round " + round);
+    }
+
+    private static boolean isFirstEraRound(JsonNode state, int round) {
+        return state.path("eraNumber").asInt() == 1
+                && ("ACTION_ROUND_" + round).equals(state.path("phase").asText());
     }
 }
