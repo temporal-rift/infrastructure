@@ -221,15 +221,16 @@ class BrowserHarnessTest {
 
     private static NetworkPayloadRecorder.Exchange acceptedInformationAction(
             int era, int round, int status, String eventId, String playerId, String kind) {
-        var body = JSON.createObjectNode().put("actionType", "CARD").put("cardInstanceId", "owned-card");
+        var plan = JSON.createObjectNode().put("planId", "submitted");
+        var body = plan.putObject("card").put("cardInstanceId", "owned-card");
         switch (kind) {
             case "PROBABILITY" -> body.putArray("targetEventIds").add(eventId);
             case "INFLUENCE" -> body.put("targetEventId", eventId);
             default -> body.put("targetPlayerId", playerId);
         }
         return new NetworkPayloadRecorder.Exchange(
-                "http://fixture/api/v1/games/game/eras/%d/rounds/%d/actions".formatted(era, round),
-                JSON.writeValueAsString(body),
+                "http://fixture/api/v1/games/game/eras/%d/rounds/%d/plan".formatted(era, round),
+                JSON.writeValueAsString(plan),
                 status,
                 "{}");
     }
@@ -242,17 +243,27 @@ class BrowserHarnessTest {
                 .isInstanceOf(AssertionError.class);
     }
 
+    @Test
+    void publicPendingLinkCannotAttributeItsOwner() {
+        var state = state();
+        IsolationCheck.assertPublicStateIsFiltered(state);
+        ((ObjectNode) state.path("chain").path("pendingLink")).put("playerId", "opponent");
+        assertThatThrownBy(() -> IsolationCheck.assertPublicStateIsFiltered(state))
+                .isInstanceOf(AssertionError.class);
+    }
+
     private static ObjectNode state() {
         return (ObjectNode) JSON.readTree("""
                 {
                   "phase": "ACTION_ROUND_2",
-                  "players": [{"playerId": "opponent", "faction": null, "score": 0}],
+                  "players": [{"playerId": "opponent", "faction": null, "objectiveMarks": 0}],
                   "activeEvents": [{"outcomes": [{"outcomeId": "outcome", "initialProbability": 30}]}],
                   "lastRoundSummary": {"actionSummaries": [{"playerId": "opponent",
                     "actionCategory": "PROBABILITY_SHIFTER", "actionFamily": "CARD", "skipped": false}]},
                   "phaseContext": {"actionRoundProgress": {
                     "submittedCount": 1, "totalPlayers": 3, "pendingPlayerIds": ["viewer"]}},
-                  "chain": {"status": "ACTIVE", "length": 1}
+                  "chain": {"status": "ACTIVE", "length": 1, "confirmedEventIds": ["first"],
+                    "pendingLink": {"eventId": "second", "outcomeId": "outcome"}}
                 }
                 """);
     }

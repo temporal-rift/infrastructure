@@ -34,8 +34,7 @@ final class IsolationCheck {
     private static final Pattern CARD_INSTANCE_ID =
             Pattern.compile("\"cardInstanceId\"\\s*:\\s*\"([0-9a-fA-F-]{36})\"");
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final Pattern ACTION_PATH =
-            Pattern.compile(".*/games/([^/]+)/eras/([0-9]+)/rounds/([0-9]+)/actions");
+    private static final Pattern PLAN_PATH = Pattern.compile(".*/games/([^/]+)/eras/([0-9]+)/rounds/([0-9]+)/plan");
 
     private record IntelGrant(String gameId, int era, int round, JsonNode card, JsonNode targets) {
         boolean permits(JsonNode state, JsonNode intel) {
@@ -166,16 +165,16 @@ final class IsolationCheck {
         // Collect the whole capture first: POST acknowledgements and projected state can arrive
         // in either order, and spent cards are absent from later hands.
         for (var exchange : exchanges) {
-            var path = ACTION_PATH.matcher(exchange.url());
+            var path = PLAN_PATH.matcher(exchange.url());
             if (!path.matches()
                     || exchange.status() < 200
                     || exchange.status() >= 300
                     || exchange.requestBody() == null) {
                 continue;
             }
-            var request = JSON.readTree(exchange.requestBody());
+            var request = JSON.readTree(exchange.requestBody()).path("card");
             var card = ownCards.get(request.path("cardInstanceId").asText());
-            if ("CARD".equals(request.path("actionType").asText()) && card != null) {
+            if (card != null && request.isObject()) {
                 grants.add(new IntelGrant(
                         path.group(1),
                         Integer.parseInt(path.group(2)),
@@ -217,7 +216,7 @@ final class IsolationCheck {
 
     static void assertPublicStateIsFiltered(JsonNode state) {
         for (var player : state.path("players")) {
-            assertOnlyFields(player, "playerId", "playerName", "score", "isConnected", "faction");
+            assertOnlyFields(player, "playerId", "playerName", "objectiveMarks", "isConnected", "faction");
             if (!"GAME_ENDED".equals(state.path("phase").asText())) {
                 assertThat(player.path("faction").isMissingNode()
                                 || player.path("faction").isNull())
@@ -227,7 +226,8 @@ final class IsolationCheck {
         }
         for (var event : state.path("activeEvents")) {
             for (var outcome : event.path("outcomes")) {
-                assertOnlyFields(outcome, "outcomeId", "description", "initialProbability");
+                assertOnlyFields(
+                        outcome, "outcomeId", "description", "initialProbability", "openingWeight", "openingEligible");
             }
         }
         for (var summary : state.path("lastRoundSummary").path("actionSummaries")) {
@@ -239,8 +239,15 @@ final class IsolationCheck {
                 assertOnlyFields(value, "submittedCount", "totalPlayers", "pendingPlayerIds");
             }
         }
-        if (state.path("chain").isObject()) {
-            assertOnlyFields(state.path("chain"), "status", "length");
+        var chain = state.path("chain");
+        if (chain.isObject()) {
+            assertOnlyFields(chain, "status", "length", "pendingLink", "confirmedEventIds");
+            if (chain.path("pendingLink").isObject()) {
+                assertOnlyFields(chain.path("pendingLink"), "eventId", "outcomeId");
+            }
+            for (var eventId : chain.path("confirmedEventIds")) {
+                assertThat(eventId.isTextual()).isTrue();
+            }
         }
     }
 

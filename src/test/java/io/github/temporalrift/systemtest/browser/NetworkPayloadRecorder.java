@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Response;
@@ -51,11 +52,19 @@ final class NetworkPayloadRecorder {
     }
 
     Set<String> acceptedActionTypes() {
-        return capturedExchanges().stream()
-                .filter(exchange -> exchange.url().matches(".*/eras/[0-9]+/rounds/[0-9]+/actions"))
-                .filter(NetworkPayloadRecorder::isAccepted)
-                .map(exchange ->
-                        JSON.readTree(exchange.requestBody()).path("actionType").asText())
+        return acceptedPlans()
+                .flatMap(exchange -> {
+                    var plan = JSON.readTree(exchange.requestBody());
+                    boolean card = plan.hasNonNull("card");
+                    boolean special = plan.hasNonNull("special");
+                    if (card && special) {
+                        return Stream.of("CARD", "SPECIAL");
+                    }
+                    if (card) {
+                        return Stream.of("CARD");
+                    }
+                    return Stream.of(special ? "SPECIAL" : "PASS");
+                })
                 .collect(Collectors.toSet());
     }
 
@@ -64,11 +73,14 @@ final class NetworkPayloadRecorder {
                 .anyMatch(exchange -> exchange.url().matches(".*/eras/[0-9]+/declarations") && isAccepted(exchange));
     }
 
-    long acceptedActionCount() {
+    long acceptedPlanCount() {
+        return acceptedPlans().count();
+    }
+
+    private Stream<Exchange> acceptedPlans() {
         return capturedExchanges().stream()
-                .filter(exchange -> exchange.url().matches(".*/eras/[0-9]+/rounds/[0-9]+/actions"))
-                .filter(NetworkPayloadRecorder::isAccepted)
-                .count();
+                .filter(exchange -> exchange.url().matches(".*/eras/[0-9]+/rounds/[0-9]+/plan"))
+                .filter(NetworkPayloadRecorder::isAccepted);
     }
 
     private static boolean isAccepted(Exchange exchange) {

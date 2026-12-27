@@ -118,7 +118,7 @@ class BrowserGameplayIT {
         awaitFirstActionRound(players);
         var host = players.get(0);
         var handSize = host.screen().handCardCount();
-        assertThat(handSize).isEqualTo(5);
+        assertThat(handSize).isBetween(4, 6);
 
         assertThat(host.screen().submitPass()).isEqualTo(GameScreen.ActionSubmission.PASS);
         BrowserGameScenario.waitUntil(host.screen()::hasSubmittedAction, "the host's explicit pass is accepted");
@@ -129,7 +129,7 @@ class BrowserGameplayIT {
                 "the accepted pass survives reload without opening another decision");
         assertThat(host.screen().handCardCount()).isEqualTo(handSize);
         assertThat(host.screen().submitPass()).isEqualTo(GameScreen.ActionSubmission.NONE);
-        assertThat(host.network().acceptedActionCount()).isEqualTo(1);
+        assertThat(host.network().acceptedPlanCount()).isEqualTo(1);
 
         driveGameToResults(players, false);
         for (var player : players) {
@@ -161,7 +161,7 @@ class BrowserGameplayIT {
                 .as("the reload keeps the host on the same game's page")
                 .isEqualTo(gamePath);
         assertThat(host.screen().submitFirstAvailableAction(false)).isEqualTo(GameScreen.ActionSubmission.NONE);
-        assertThat(host.network().acceptedActionCount()).isEqualTo(1);
+        assertThat(host.network().acceptedPlanCount()).isEqualTo(1);
 
         // The second player submits normally; the third deliberately never submits this round, so
         // the round must close on its own accelerated (test-override) timeout, not deadlock.
@@ -199,7 +199,7 @@ class BrowserGameplayIT {
         var serviceStatus = new AtomicInteger(-1);
         var actionRequests = new AtomicInteger();
         var responseDropped = new AtomicBoolean(false);
-        host.page().route("**/eras/*/rounds/*/actions", route -> {
+        host.page().route("**/eras/*/rounds/*/plan", route -> {
             if (!"POST".equalsIgnoreCase(route.request().method())) {
                 route.resume();
                 return;
@@ -250,7 +250,7 @@ class BrowserGameplayIT {
         assertThat(actionRequests)
                 .as("reload sends no duplicate action request")
                 .hasValue(1);
-        host.page().unroute("**/eras/*/rounds/*/actions");
+        host.page().unroute("**/eras/*/rounds/*/plan");
 
         // The second player submits normally; the third deliberately never submits this round, so
         // the round must close on its own accelerated (test-override) timeout, not deadlock.
@@ -308,7 +308,7 @@ class BrowserGameplayIT {
                 () -> {
                     for (var player : players) {
                         if (player.screen().isHandKeepOffered()) {
-                            player.screen().keepFirstFiveOfferedCards();
+                            player.screen().keepRequiredCards();
                         }
                     }
                     return players.stream().allMatch(player -> player.screen().hasOpenActionRound());
@@ -319,7 +319,7 @@ class BrowserGameplayIT {
     /**
      * Drives every player to authoritative terminal results, submitting whatever step is currently
      * open for each. Never re-submits a round already accepted: the polling window would otherwise
-     * see the same "Confirm action" control between a click and the server's acknowledgement and
+     * see the same "Commit round plan" control between a click and the server's acknowledgement and
      * submit a second action for that round, hiding exactly the duplicate-spend defect
      * {@link #reloadAndRoundTimeoutRecoverWithoutDuplicateSpendOrDeadlock} exists to catch.
      *
@@ -348,7 +348,7 @@ class BrowserGameplayIT {
                         }
                         allDone = false;
                         if (screen.isHandKeepOffered()) {
-                            screen.keepFirstFiveOfferedCards();
+                            screen.keepRequiredCards();
                         } else if (screen.hasOpenDeclaration()) {
                             specialAvailableActors.add(player.name());
                             screen.submitFirstAvailableDeclaration();
