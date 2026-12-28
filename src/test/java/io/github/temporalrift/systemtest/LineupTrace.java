@@ -57,13 +57,17 @@ record LineupTrace(Lineup lineup, boolean contested) {
         if (seat.faction() == REVISIONISTS) {
             cards.add("SWING");
         }
-        if (seat.faction() == ACTIVISTS) {
+        if (seat.faction() == ACTIVISTS || reweaves(seat)) {
             cards.add("PUSH");
         }
         if (stalls(seat)) {
             cards.add("STALL");
         }
         return cards;
+    }
+
+    boolean reweaves(Lineup.Seat seat) {
+        return !contested && lineup == Lineup.ERW && seat.faction() == WEAVERS;
     }
 
     private boolean stalls(Lineup.Seat seat) {
@@ -74,6 +78,17 @@ record LineupTrace(Lineup lineup, boolean contested) {
         var plan = new LinkedHashMap<String, Object>();
         plan.put("planId", UUID.randomUUID());
         var event = state.path("activeEvents").get(eventIndex(seat));
+        if (reweaves(seat)) {
+            var anchor = state.path("activeEvents").get(0);
+            if (round == 1) {
+                plan.put("special", special("THREAD", anchor, 0));
+                return plan;
+            }
+            if (round == 2) {
+                plan.put("special", special("REWEAVE", event, 0));
+                plan.put("card", card("PUSH", state, event, 0));
+            }
+        }
         if (round == objectiveRound(seat)) {
             switch (seat.faction()) {
                 case PROPHETS -> {
