@@ -57,7 +57,7 @@ class LineupIT {
             injector.redeliver(reversed.getFirst());
             KafkaMetrics.awaitConsumption(injector.redeliver(reversed.getLast()));
         }
-        assertThat(verifyFirstEra(players, gameId).toString()).isEqualTo(result.toString());
+        assertThat(verifyFirstEra(players, gameId)).hasToString(result.toString());
         result.append(" · reversed replay verified");
         if (lineup == Lineup.EPW && !trace.contested()) {
             new TapestryCheck(scenario, gameId, players).verify();
