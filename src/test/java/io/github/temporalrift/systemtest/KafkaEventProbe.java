@@ -31,9 +31,8 @@ import tools.jackson.databind.ObjectMapper;
  * would be scoped to REST/WebSocket only), so reading the real publication here observes the canonical
  * public-band fact the running system actually produced, rather than fabricating one.
  *
- * <p>One instance owns one consumer group for its whole lifecycle -- construct it once per scenario (before the
- * round whose publication it needs to observe closes, so partition assignment is already settled and no message
- * can be missed), reuse it for every {@link #awaitBandPublication} call, then {@link #close()} it. Never
+ * <p>Each probe reads from the beginning with its own group, including publications that predate
+ * construction. Reuse it for every {@link #awaitBandPublication} call, then {@link #close()} it. Never
  * publishes anything -- see {@link KafkaFaultInjector} for the separate, narrowly-scoped synthetic producer used
  * only by the replay/delayed-delivery fault-injection scenarios.
  */
@@ -61,9 +60,12 @@ final class KafkaEventProbe implements AutoCloseable {
             consumer.poll(Duration.ofMillis(200));
         }
         if (consumer.assignment().isEmpty()) {
+            consumer.close();
             throw new IllegalStateException(
                     "KafkaEventProbe never received a partition assignment for " + TIMELINE_EVENTS_TOPIC);
         }
+        // The poll that assigns partitions may also return the settlements we need to replay.
+        consumer.seekToBeginning(consumer.assignment());
     }
 
     /**
