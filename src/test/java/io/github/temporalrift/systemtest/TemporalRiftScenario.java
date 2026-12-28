@@ -252,8 +252,7 @@ final class TemporalRiftScenario {
             return submitPlan(gameId, eraNumber, roundNumber, Map.of("planId", planId));
         }
 
-        private JsonHttpClient.Response submitPlan(
-                UUID gameId, int eraNumber, int roundNumber, Map<String, Object> plan) {
+        JsonHttpClient.Response submitPlan(UUID gameId, int eraNumber, int roundNumber, Map<String, Object> plan) {
             return http.post(gameUri(roundPath(gameId, eraNumber, roundNumber) + "/plan"), actor, plan);
         }
 

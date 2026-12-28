@@ -28,21 +28,25 @@ if ! (set -o noclobber; printf '%s\n' "$project" > target/lineups/project); then
   exit 1
 fi
 trap 'bash scripts/cleanup-lineup.sh "$?"' EXIT
+trace=${LINEUP_TRACE:-independent}
+"$python" scripts/lineup-fixture.py "$trace"
+export SIMULATION_CONFIG_REPO=target/lineups/fixture
+export SIMULATION_CATALOG="$SIMULATION_CONFIG_REPO/future-events.yml"
 mvn -B -ntp -Pe2e test-compile
 "${compose[@]}" build
 for lineup in "$@"; do
-  export SIMULATION_EXPERIMENT="$lineup"
+  export SIMULATION_EXPERIMENT="$lineup-$trace"
   printf '%s\n' "$lineup" > target/lineups/current
-  SIMULATION_CASE="$("$python" -c 'import sys,uuid; print(uuid.uuid5(uuid.NAMESPACE_URL, "urn:temporal-rift:lineup:"+sys.argv[1]))' "$lineup")"
+  SIMULATION_CASE="$("$python" -c 'import sys,uuid; print(uuid.uuid5(uuid.NAMESPACE_URL, "urn:temporal-rift:lineup:"+sys.argv[1]))' "$SIMULATION_EXPERIMENT")"
   export SIMULATION_CASE
   manifest="target/lineups/$lineup/manifest.json"
   bash scripts/write-simulation-manifest.sh "$manifest"
   "${compose[@]}" up -d --no-build --wait --wait-timeout 300
   mvn -B -ntp -Pe2e failsafe:integration-test failsafe:verify \
-    -Dit.test=LineupIT "-Dlineup=$lineup" "-DmanifestDigest=$(simulation_file_digest "$manifest")"
-  echo "Passed first round for $lineup"
+    -Dit.test=LineupIT "-Dlineup=$lineup" "-Dtrace=$trace" "-DmanifestDigest=$(simulation_file_digest "$manifest")"
+  echo "Passed $trace settlement for $lineup"
   if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-    printf '%s passed the first round with manifest `%s`\n' "$lineup" "$(simulation_file_digest "$manifest")" >> "$GITHUB_STEP_SUMMARY"
+    cat "target/lineups/$lineup/result.md" >> "$GITHUB_STEP_SUMMARY"
   fi
   "${compose[@]}" down --volumes
 done

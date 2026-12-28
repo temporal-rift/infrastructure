@@ -307,15 +307,23 @@ same image build credentials and Python with PyYAML. Choose three to five distin
 the order E (Erasers), P (Prophets), R (Revisionists), W (Weavers), A (Activists).
 For example, `EPRWA` selects all five. Pass several lineups in one invocation to build the images
 once and recreate the containers and volumes between cases. Run only one invocation at a time
-because the host ports are fixed. To run all 16 first-round checks on the same images, select
-the `lineup_rounds` option in the manual System E2E workflow. Ordinary system and PR runs do
-not start these fixtures.
+because the host ports are fixed. The default runs independent objectives. Use
+`LINEUP_TRACE=contested bash scripts/check-lineup.sh EPR` for the denial case.
+The manual System E2E workflow runs both scripts for all 16 lineups on separate runners
+when `lineup_rounds` is selected. Ordinary system and PR runs skip these fixtures.
 
 The script creates a fresh Compose project and uses the isolated control API to pin the seats,
-seed and resolved rules. Each player joins via REST, selects the requested hand size and locks an
-empty plan. Kafka settlement must advance all players to round two. A participant must be unable
-to configure any service. The script removes the project on exit. This check covers the initial
-round only. It does not certify faction objectives, contested actions or five-era results.
+seed and resolved rules. Config Server serves the same generated files used to build the
+manifest. A test catalog keeps the event identities, themes and successors.
+The independent case uses 50/35/15 openings. The contested case uses 50/30/20 and targets
+a rival with Annihilate or Stall. The deal includes Push, Swing and Stall. Players use their
+issued hand sizes and submit plans through REST. During the first era, one idle seat waits
+out each round. The operator advances the logical clock only after every submitted plan
+has been checked from all seats, including the final submission. The checks compare private evaluations and
+public marks after the first era. The run summary records expected and actual marks by seat
+and the manifest digest. The EPR cases continue through all five eras and verify each seat's
+ledger, the final scores and the winners. The independent game ends 3–3–1 and the contested
+game ends 4–2–1.
 
 Lineup tests also bind Timeline to loopback port `18081`. If interrupted, check that the run
 has stopped and run `bash scripts/cleanup-lineup.sh` before retrying. It uses the project name

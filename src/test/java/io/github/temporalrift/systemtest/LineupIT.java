@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -20,14 +22,16 @@ class LineupIT {
     private static final List<Integer> PORTS = List.of(18082, 18081, 18080);
     private final JsonHttpClient control = new JsonHttpClient();
     private final TemporalRiftScenario scenario = new TemporalRiftScenario();
+    private final LineupTrace trace = LineupTrace.requested();
+    private final Lineup lineup = trace.lineup();
+    private final Map<UUID, String> commitmentEvents = new LinkedHashMap<>();
 
     @Test
-    void pinnedPlayersRecoverTheirFactionAndReachTheNextRound() throws IOException {
-        var lineup = Lineup.valueOf(System.getProperty("lineup"));
+    void everySeatRecoversOnlyItsOwnPlanAndEvaluation() throws IOException {
         var players = lineup.seats().stream().map(Lineup.Seat::player).toList();
         var operatorId = UUID.randomUUID();
         var operator = new Actor(operatorId, "Operator", TestJwt.forController(operatorId));
-        configure(lineup, operator, players.getFirst());
+        configure(operator, players.getFirst());
         var gameId = scenario.startGame(players);
         for (var seat : lineup.seats()) {
             var player = players.get(seat.seatIndex());
@@ -38,35 +42,232 @@ class LineupIT {
                     "private offer for seat " + seat.seatIndex());
             assertThat(state.path("myFaction").asText())
                     .isEqualTo(seat.faction().name());
-            scenario.selectHand(player, gameId);
+            selectHand(seat, player, gameId, state.path("pendingHandSelection"));
         }
+        declareCampaign(players, gameId);
+        for (int round = 1; round <= 3; round++) {
+            playRound(players, gameId, round, operator);
+        }
+        var result = new StringBuilder();
+        for (var seat : lineup.seats()) {
+            var player = players.get(seat.seatIndex());
+            verifySettlement(player, seat, gameId, result);
+        }
+        if (lineup == Lineup.EPR) {
+            var ending = new LineupEnding(scenario, gameId, players, trace.contested());
+            result.append(ending.verify());
+        }
+        Files.writeString(
+                Path.of("target", "lineups", lineup.name(), "result.md"),
+                "%s %s · expected/actual marks by seat %s · privacy checked at every seat · manifest `%s`%n%n"
+                        .formatted(lineup, trace.mode(), result, System.getProperty("manifestDigest")));
+    }
 
-        var opening = scenario.awaitPlayerStateBody(
-                players.getFirst(),
-                gameId,
-                state -> inRound(state, 1) || state.path("deadlines").hasNonNull("declarationExpiresAt"),
-                "first round or declaration deadline");
-        if (!inRound(opening, 1)) {
-            advance(
-                    operator,
-                    opening.path("deadlines").path("declarationExpiresAt").asText());
+    private void selectHand(Lineup.Seat seat, Actor player, UUID gameId, JsonNode offer) {
+        var needed = trace.neededCards(seat);
+        var cards = offer.path("cards").values();
+        int count = offer.path("requiredSelectionCount").asInt();
+        assertThat(count).isBetween(4, Math.min(6, cards.size()));
+        var ids = new LinkedHashSet<UUID>();
+        for (var type : needed) {
+            var card = cards.stream()
+                    .filter(item -> type.equals(item.path("cardType").asText()))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError("Missing fixture card " + type));
+            ids.add(UUID.fromString(card.path("cardInstanceId").asText()));
         }
-        for (var player : players) {
-            scenario.awaitPlayerStateBody(player, gameId, state -> inRound(state, 1), "first round");
-            scenario.as(player).lockPlan(gameId, 1, 1, UUID.randomUUID()).assertStatus(202);
+        for (var card : cards) {
+            if (ids.size() == count) {
+                break;
+            }
+            ids.add(UUID.fromString(card.path("cardInstanceId").asText()));
         }
-        for (var player : players) {
-            var state = scenario.awaitPlayerStateBody(player, gameId, view -> inRound(view, 2), "second round");
-            assertThat(state.path("readyPlayerIds").size()).isZero();
-            assertThat(state.path("myRoundPlan").hasNonNull("planId")).isFalse();
+        scenario.as(player).selectHand(gameId, 1, List.copyOf(ids)).assertStatus(202);
+    }
+
+    private void declareCampaign(List<Actor> players, UUID gameId) {
+        for (var seat : lineup.seats()) {
+            if (seat.faction() == Lineup.Faction.ACTIVISTS) {
+                var player = players.get(seat.seatIndex());
+                var state = scenario.awaitPlayerStateBody(
+                        player,
+                        gameId,
+                        view -> view.path("deadlines").hasNonNull("declarationExpiresAt")
+                                && view.path("activeEvents").size() == players.size(),
+                        "declaration window");
+                var event = state.path("activeEvents").get(seat.seatIndex());
+                scenario.as(player)
+                        .declareRally(
+                                gameId,
+                                1,
+                                UUID.fromString(event.path("eventId").asText()),
+                                UUID.fromString(LineupTrace.outcome(event, 0)))
+                        .assertStatus(202);
+            }
         }
     }
 
-    private void configure(Lineup lineup, Actor operator, Actor participant) throws IOException {
+    private void playRound(List<Actor> players, UUID gameId, int round, Actor operator) {
+        var plans = new LinkedHashMap<UUID, Map<String, Object>>();
+        String deadline = null;
+        for (int position = 0; position < players.size(); position++) {
+            var seat = lineup.seats().get((position + round - 1) % players.size());
+            var player = players.get(seat.seatIndex());
+            var state = scenario.awaitPlayerStateBody(
+                    player,
+                    gameId,
+                    view -> inRound(view, round)
+                            && view.path("deadlines").hasNonNull("actionRoundExpiresAt")
+                            && view.path("activeEvents").size() == players.size()
+                            && view.path("activeEvents")
+                                    .get(0)
+                                    .path("outcomes")
+                                    .path(0)
+                                    .hasNonNull("openingWeight"),
+                    "opening in round " + round);
+            trace.verifyOpening(state);
+            assertThat(state.path("myRoundPlan").hasNonNull("planId")).isFalse();
+            var plan = trace.plan(seat, round, state);
+            if (round == 1) {
+                commitmentEvents.put(
+                        seat.playerId(),
+                        state.path("activeEvents")
+                                .get(trace.eventIndex(seat))
+                                .path("eventId")
+                                .asText());
+            }
+            // Keep one idle seat pending until every submitted receipt is verified.
+            if (deadline == null && plan.size() == 1) {
+                deadline = state.path("deadlines").path("actionRoundExpiresAt").asText();
+                continue;
+            }
+            var accepted = scenario.as(player).submitPlan(gameId, 1, round, plan);
+            assertThat(accepted.status())
+                    .as("seat %d round %d", seat.seatIndex(), round)
+                    .isEqualTo(202);
+            assertThat(accepted.body().path("planId").asText())
+                    .isEqualTo(plan.get("planId").toString());
+            plans.put(player.playerId(), plan);
+        }
+        assertThat(deadline).as("idle seat deadline in round %d", round).isNotBlank();
+        verifyReceipts(players, gameId, plans);
+        advance(operator, deadline);
+    }
+
+    private void verifyReceipts(List<Actor> players, UUID gameId, Map<UUID, Map<String, Object>> plans) {
+        for (var player : players) {
+            var own = plans.get(player.playerId());
+            var view = scenario.awaitPlayerStateBody(
+                    player,
+                    gameId,
+                    state -> state.path("readyPlayerIds").size() == plans.size()
+                            && state.path("myRoundPlan").hasNonNull("planId") == (own != null),
+                    "own receipt and ready seats");
+            var receipt = view.path("myRoundPlan");
+            assertThat(view.path("readyPlayerIds").values().stream()
+                            .map(id -> UUID.fromString(id.asText()))
+                            .toList())
+                    .containsExactlyInAnyOrderElementsOf(plans.keySet());
+            verifyPrivateSlots(receipt, own);
+            for (var entry : plans.entrySet()) {
+                var id = entry.getValue().get("planId").toString();
+                if (entry.getKey().equals(player.playerId())) {
+                    assertThat(receipt.path("planId").asText()).isEqualTo(id);
+                } else {
+                    assertThat(view.toString())
+                            .withFailMessage("Another seat's plan identifier leaked")
+                            .doesNotContain(id);
+                }
+            }
+            checkVisibility(view);
+        }
+    }
+
+    private static void verifyPrivateSlots(JsonNode receipt, Map<String, Object> own) {
+        for (var slot : List.of("card", "special")) {
+            if (own != null && own.get(slot) instanceof Map<?, ?> submitted) {
+                for (var field : submitted.entrySet()) {
+                    boolean matches = receipt.path(slot)
+                            .path(field.getKey().toString())
+                            .asText()
+                            .equals(field.getValue());
+                    assertThat(matches)
+                            .as("owner recovers submitted %s field %s", slot, field.getKey())
+                            .isTrue();
+                }
+            } else {
+                assertThat(receipt.hasNonNull(slot))
+                        .as("no unsubmitted %s", slot)
+                        .isFalse();
+            }
+        }
+    }
+
+    private static void checkVisibility(JsonNode state) {
+        for (var event : state.path("activeEvents")) {
+            for (var branch : event.path("outcomes")) {
+                assertThat(branch.propertyNames())
+                        .isSubsetOf(
+                                "outcomeId", "description", "initialProbability", "openingWeight", "openingEligible");
+            }
+        }
+        for (var event : state.path("publicBands")) {
+            for (var branch : event.path("outcomes")) {
+                assertThat(branch.propertyNames()).containsExactlyInAnyOrder("outcomeId", "band");
+            }
+        }
+        for (var player : state.path("players")) {
+            assertThat(player.hasNonNull("faction")).isFalse();
+        }
+    }
+
+    private void verifySettlement(Actor player, Lineup.Seat seat, UUID gameId, StringBuilder result) {
+        var view = scenario.awaitPlayerStateBody(
+                player,
+                gameId,
+                state -> state.path("eraNumber").asInt() == 2
+                        && state.hasNonNull("pendingHandSelection")
+                        && !state.path("myObjectiveEvaluations").isEmpty(),
+                "first settlement at seat " + seat.seatIndex());
+        checkVisibility(view);
+        var evaluations = view.path("myObjectiveEvaluations");
+        assertThat(evaluations.size()).isOne();
+        var evaluation = evaluations.get(0);
+        assertThat(evaluation.path("playerId").asText())
+                .isEqualTo(player.playerId().toString());
+        assertThat(evaluation.path("eraNumber").asInt()).isOne();
+        assertThat(evaluation.path("eventId").asText())
+                .withFailMessage("Incorrect committed event for seat %d", seat.seatIndex())
+                .isEqualTo(commitmentEvents.get(seat.playerId()));
+        assertThat(evaluation.path("qualified").isBoolean()).isTrue();
+        int expected = trace.expectedMarks(seat);
+        assertThat(evaluation.path("qualified").asBoolean())
+                .as("qualification for %s", seat.faction())
+                .isEqualTo(expected == 1);
+        int actual = view.path("myObjectiveMarks").asInt(-1);
+        assertThat(actual).isEqualTo(expected);
+        result.append(seat.seatIndex())
+                .append('=')
+                .append(expected)
+                .append('/')
+                .append(actual)
+                .append(' ');
+        var history =
+                scenario.as(player).getScoreHistory(gameId).assertStatus(200).body();
+        var eras = TemporalRiftScenario.ScoreHistory.from(history).eras();
+        assertThat(eras).hasSize(1);
+        assertThat(eras.getFirst().marks())
+                .isEqualTo(lineup.seats().stream()
+                        .map(s -> new TemporalRiftScenario.Mark(
+                                s.playerId(), trace.expectedMarks(s), trace.expectedMarks(s)))
+                        .toList());
+    }
+
+    private void configure(Actor operator, Actor participant) throws IOException {
         var json = new ObjectMapper();
         var root = Path.of("target", "lineups", lineup.name());
         var manifest = json.readTree(Files.readString(root.resolve("manifest.json")));
-        assertThat(manifest.path("experiment").asText()).isEqualTo(lineup.name());
+        assertThat(manifest.path("experiment").asText()).isEqualTo(lineup.name() + "-" + trace.mode());
         var rules = json.readTree(Files.readString(root.resolve("effective-rules.json")));
         var context = Map.of(
                 "schemaVersion",

@@ -33,7 +33,7 @@ on:
   workflow_dispatch:
     inputs:
       lineup_rounds:
-        description: Run the first round for all 16 faction lineups in isolation
+        description: Run independent and contested first eras for all 16 faction lineups
         type: boolean
         required: false
         default: false
@@ -65,7 +65,11 @@ concurrency:
 
 jobs:
   system-e2e:
-    name: system-e2e
+    name: system-e2e (${{ matrix.trace }})
+    strategy:
+      fail-fast: false
+      matrix:
+        trace: ${{ fromJSON(inputs.lineup_rounds && '["independent","contested"]' || '["standard"]') }}
     runs-on: ubuntu-latest
     # The system under test builds images resolving shared artifacts from GitHub Packages, which
     # needs a token even for public packages. The Maven settings stay a template; every Docker and
@@ -206,9 +210,11 @@ jobs:
         if: inputs.lineup_rounds
         run: 'python3 -m pip install --disable-pip-version-check --quiet --only-binary :all: pyyaml==6.0.3'
 
-      - name: Check every first-round lineup
+      - name: Check every lineup through settlement
         if: inputs.lineup_rounds
         working-directory: infrastructure
+        env:
+          LINEUP_TRACE: ${{ matrix.trace }}
         run: |
           python3 -c 'from itertools import combinations
           for size in (3, 4, 5):
@@ -271,7 +277,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: system-e2e-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          name: system-e2e-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.trace }}
           path: e2e-diagnostics
           retention-days: 14
           if-no-files-found: warn

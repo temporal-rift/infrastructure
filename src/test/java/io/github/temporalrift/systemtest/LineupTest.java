@@ -13,6 +13,39 @@ import org.junit.jupiter.api.Test;
 
 class LineupTest {
     @Test
+    void everyTraceKeepsAnIdleSeatUntilAllPrivateReceiptsHaveBeenRead() {
+        for (var table : Lineup.values()) {
+            for (var trace : List.of(new LineupTrace(table, false), new LineupTrace(table, true))) {
+                var seats = table.seats();
+                assertThat(seats).anyMatch(seat -> trace.objectiveRound(seat) == 2);
+                assertThat(seats)
+                        .anyMatch(seat -> trace.objectiveRound(seat) == 1
+                                && !trace.neededCards(seat).contains("STALL"));
+            }
+        }
+    }
+
+    @Test
+    void everyTraceHasOneObjectivePerSeatAndOnlyOneDenialWhenContested() {
+        for (var table : Lineup.values()) {
+            var independent = new LineupTrace(table, false);
+            var contested = new LineupTrace(table, true);
+            var seats = table.seats();
+            assertThat(seats).extracting(independent::eventIndex).doesNotHaveDuplicates();
+            assertThat(seats)
+                    .allSatisfy(
+                            seat -> assertThat(independent.expectedMarks(seat)).isOne());
+            assertThat(seats)
+                    .filteredOn(seat -> contested.expectedMarks(seat) == 0)
+                    .hasSize(1);
+            assertThat(seats)
+                    .filteredOn(seat -> seat.faction() == Lineup.Faction.ERASERS
+                            || contested.neededCards(seat).contains("STALL"))
+                    .hasSize(1);
+        }
+    }
+
+    @Test
     void coversEveryDistinctTableExactlyOnce() {
         var tables = Arrays.stream(Lineup.values()).map(Lineup::seats).toList();
         var counts = tables.stream().collect(Collectors.groupingBy(List::size, Collectors.counting()));

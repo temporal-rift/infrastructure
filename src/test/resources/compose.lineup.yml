@@ -1,8 +1,14 @@
 # Use only with the isolated E2E issuer and a fresh project for each lineup.
 services:
+  config-server:
+    volumes:
+      - ./target/lineups/fixture:/config:ro
   game-service:
     environment:
       GAME_SIMULATION_ENABLED: "true"
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/kafka-client.properties,file:/lineup.yml
+    volumes:
+      - ./target/lineups/fixture/future-events.yml:/lineup.yml:ro
     ports: !override
       - "127.0.0.1:18080:8080"
   timeline-service:
