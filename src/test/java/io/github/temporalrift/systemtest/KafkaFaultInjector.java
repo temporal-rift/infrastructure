@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -14,7 +15,8 @@ import org.apache.kafka.common.serialization.StringSerializer;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Publishes synthetic {@code ProbabilityStateRevealed} facts directly onto {@code timeline.events}, using the
+ * Replays captured settlements and publishes synthetic {@code ProbabilityStateRevealed} facts on
+ * {@code timeline.events}, using the
  * header-only envelope convention -- no JSON wrapper, envelope metadata (eventType, eventId, aggregateId,
  * aggregateType, gameId, occurredAt, version) travels as Kafka headers and the event body is the payload -- plus a
  * generic dead-letter-topic publisher for the exporter-to-metric proof.
@@ -105,6 +107,19 @@ final class KafkaFaultInjector implements AutoCloseable {
             producer.send(producerRecord).get();
         } catch (Exception exception) {
             throw new IllegalStateException("Failed to publish synthetic dead-letter record", exception);
+        }
+    }
+
+    void redeliver(ConsumerRecord<String, byte[]> delivery) {
+        var copy = new ProducerRecord<>(
+                TIMELINE_EVENTS_TOPIC, delivery.partition(), delivery.key(), delivery.value(), delivery.headers());
+        try {
+            producer.send(copy).get(15, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Settlement replay interrupted", interrupted);
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException failure) {
+            throw new IllegalStateException("Settlement replay failed", failure);
         }
     }
 

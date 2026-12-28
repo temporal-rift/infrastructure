@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.header.Headers;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
@@ -73,16 +74,27 @@ final class KafkaEventProbe implements AutoCloseable {
      * fact and rejects any unrelated event.
      */
     Optional<JsonNode> awaitBandPublication(UUID gameId, int eraNumber, Duration timeout) {
+        return awaitRecord(gameId, eraNumber, "AdjustedBandsPublished", timeout)
+                .map(delivery -> objectMapper.readTree(delivery.value()));
+    }
+
+    ConsumerRecord<String, byte[]> awaitSettlement(UUID gameId, int eraNumber) {
+        return awaitRecord(gameId, eraNumber, "EraResolutionCompleted", Duration.ofSeconds(30))
+                .orElseThrow(() -> new AssertionError("Missing settlement for era " + eraNumber));
+    }
+
+    private Optional<ConsumerRecord<String, byte[]>> awaitRecord(
+            UUID gameId, int eraNumber, String type, Duration timeout) {
         var deadline = Instant.now().plus(timeout);
         while (Instant.now().isBefore(deadline)) {
             for (var consumerRecord : consumer.poll(Duration.ofMillis(500))) {
-                if (!"AdjustedBandsPublished".equals(header(consumerRecord.headers(), "eventType"))
+                if (!type.equals(header(consumerRecord.headers(), "eventType"))
                         || !gameId.toString().equals(header(consumerRecord.headers(), "gameId"))) {
                     continue;
                 }
                 var payload = objectMapper.readTree(consumerRecord.value());
                 if (payload.path("eraNumber").asInt() == eraNumber) {
-                    return Optional.of(payload);
+                    return Optional.of(consumerRecord);
                 }
             }
         }
