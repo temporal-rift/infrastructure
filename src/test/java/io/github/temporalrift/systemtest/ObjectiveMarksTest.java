@@ -13,6 +13,23 @@ class ObjectiveMarksTest {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     @Test
+    void rewriteUsesAnEligibleTrailingOpeningRatherThanPrintedOrder() {
+        var event = JSON.createObjectNode().put("eventId", UUID.randomUUID().toString());
+        var outcomes = event.putArray("outcomes");
+        for (int weight : List.of(40, 40, 0, 20)) {
+            outcomes.addObject()
+                    .put("outcomeId", UUID.randomUUID().toString())
+                    .put("openingWeight", weight)
+                    .put("openingEligible", weight != 0);
+        }
+        var opening = TemporalRiftScenario.ActiveEvent.from(event);
+        assertThat(opening.trailingOutcome()).contains(opening.outcomeIds().getLast());
+        outcomes.remove(3);
+        assertThat(TemporalRiftScenario.ActiveEvent.from(event).trailingOutcome())
+                .isEmpty();
+    }
+
+    @Test
     void onlyAnAppliedEventInTheQualifiedEraBanksOneMarkEvenOnReplay() {
         var evaluation = JSON.readTree("""
                 [{"eraNumber":1,"eventId":"target","qualified":true}]

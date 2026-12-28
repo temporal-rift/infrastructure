@@ -399,14 +399,27 @@ final class TemporalRiftScenario {
         }
     }
 
-    record ActiveEvent(UUID eventId, List<UUID> outcomeIds) {
+    record ActiveEvent(UUID eventId, List<UUID> outcomeIds, Optional<UUID> trailingOutcome) {
 
         static ActiveEvent from(JsonNode body) {
+            var eligible = stream(body.path("outcomes"))
+                    .filter(outcome -> outcome.path("openingEligible").asBoolean()
+                            && outcome.path("openingWeight").isInt())
+                    .toList();
+            int leader = eligible.stream()
+                    .mapToInt(outcome -> outcome.path("openingWeight").asInt())
+                    .max()
+                    .orElse(0);
+            var trailing = eligible.stream()
+                    .filter(outcome -> outcome.path("openingWeight").asInt() < leader)
+                    .map(outcome -> uuid(outcome, "outcomeId"))
+                    .findFirst();
             return new ActiveEvent(
                     uuid(body, "eventId"),
                     stream(body.path("outcomes"))
                             .map(outcome -> uuid(outcome, "outcomeId"))
-                            .toList());
+                            .toList(),
+                    trailing);
         }
     }
 

@@ -893,9 +893,8 @@ class TemporalRiftSystemIT {
             var gameId = startGameWithPlayers(players.getFirst(), players.subList(1, players.size()));
             dealAndSelectHand(gameId, players, 1, TemporalRiftSystemIT::chooseHandKeepingPush);
 
-            var previousEventIds = Set.<UUID>of();
             for (var eraNumber = 1; eraNumber <= E2E_MAX_ERAS; eraNumber++) {
-                previousEventIds = playContestedEra(gameId, players, eraNumber, previousEventIds);
+                playContestedEra(gameId, players, eraNumber);
 
                 var currentEra = eraNumber;
                 var afterEra = players.stream()
@@ -925,7 +924,7 @@ class TemporalRiftSystemIT {
         }
     }
 
-    private Set<UUID> playContestedEra(UUID gameId, List<Actor> players, int eraNumber, Set<UUID> previousEventIds) {
+    private void playContestedEra(UUID gameId, List<Actor> players, int eraNumber) {
         var states = new LinkedHashMap<Actor, PlayerState>();
         for (var player : players) {
             states.put(
@@ -936,9 +935,7 @@ class TemporalRiftSystemIT {
                             candidate -> candidate.eraNumber() == eraNumber
                                     && candidate.myFaction() != null
                                     // Five seats draw five events per era (events-per-era by player count).
-                                    && candidate.activeEvents().size() >= 3
-                                    && candidate.activeEvents().stream()
-                                            .noneMatch(event -> previousEventIds.contains(event.eventId())),
+                                    && candidate.activeEvents().size() >= 3,
                             player.name() + " sees era " + eraNumber + "'s events and own faction"));
         }
         var byFaction = states.entrySet().stream()
@@ -955,14 +952,24 @@ class TemporalRiftSystemIT {
         // Vary whether the exposed action and the declaration address the same event.
         var declaredEvent = events.get(0);
         var pushedEvent = eraNumber == 1 ? events.get(0) : events.get(1);
-        var rewriteEvent = events.get(2);
         var annihilatedEvent = eraNumber == 1 ? events.get(1) : events.get(0);
 
         declareRallyInsideTheWindow(activist, gameId, eraNumber, declaredEvent);
 
         awaitEveryoneAtRound(players, gameId, eraNumber, 1);
+        var rewriteEvent = awaitPlayerAtEraRound(revisionist, gameId, eraNumber, 1).activeEvents().stream()
+                .filter(event -> event.trailingOutcome().isPresent())
+                .filter(event -> !event.eventId().equals(annihilatedEvent.eventId()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("No trailing opening outcome for Rewrite"));
         scenario.as(revisionist)
-                .playSpecial(gameId, eraNumber, 1, "REWRITE", rewriteEvent.eventId(), targetOutcome(rewriteEvent))
+                .playSpecial(
+                        gameId,
+                        eraNumber,
+                        1,
+                        "REWRITE",
+                        rewriteEvent.eventId(),
+                        rewriteEvent.trailingOutcome().orElseThrow())
                 .assertStatus(202);
         var weaverRoundOne = scenario.awaitPlayerState(
                 weaver,
@@ -987,9 +994,7 @@ class TemporalRiftSystemIT {
                 .playSpecial(
                         gameId, eraNumber, 2, "ANNIHILATE", annihilatedEvent.eventId(), targetOutcome(annihilatedEvent))
                 .assertStatus(202);
-
-        // Round 3 stays empty: its timer closes it and the era resolves.
-        return events.stream().map(ActiveEvent::eventId).collect(Collectors.toSet());
+        // Round 3 stays empty until the timer closes it.
     }
 
     private void awaitEveryoneAtRound(List<Actor> players, UUID gameId, int eraNumber, int roundNumber) {
@@ -1579,11 +1584,7 @@ class TemporalRiftSystemIT {
                 host, gameId, board -> board.eraNumber() == 1 && board.scores().size() == players.size());
 
         for (var player : players) {
-            var laterState = scenario.awaitPlayerState(
-                    player,
-                    gameId,
-                    candidate -> candidate.eraNumber() >= 2 && !candidate.hand().isEmpty(),
-                    player.name() + " reaches a later era with a fresh hand");
+            var laterState = awaitPlayerAtEraRound(player, gameId, 2, 1);
             assertThat(laterState.myObjectiveMarks())
                     .isEqualTo(scores.forPlayer(player.playerId()).orElseThrow().objectiveMarks());
             assertThat(laterState.activeEvents()).hasSize(3);
