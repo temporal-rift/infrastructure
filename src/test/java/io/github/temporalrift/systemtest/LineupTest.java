@@ -18,8 +18,9 @@ class LineupTest {
             for (var trace : List.of(new LineupTrace(table, false), new LineupTrace(table, true))) {
                 var seats = table.seats();
                 assertThat(seats).anyMatch(seat -> trace.objectiveRound(seat) == 2);
-                assertThat(seats).anyMatch(seat ->
-                        trace.objectiveRound(seat) == 1 && !trace.neededCards(seat).contains("STALL"));
+                assertThat(seats)
+                        .anyMatch(seat -> trace.objectiveRound(seat) == 1
+                                && !trace.neededCards(seat).contains("STALL"));
             }
         }
     }
