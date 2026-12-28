@@ -63,6 +63,7 @@ class LineupIT {
             verifySuccessors(players, gameId);
             result.append("Rally 40 → 50 with PUSH I · both Weaver successors available ");
         }
+        DeadHeatCheck.forTrace(trace).ifPresent(check -> result.append(check.verify(scenario, gameId, players)));
         if (lineup == Lineup.EPR) {
             var ending = new LineupEnding(scenario, gameId, players, trace.contested());
             result.append(ending.verify());
