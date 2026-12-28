@@ -34,6 +34,7 @@ RUN --mount=type=secret,id=maven_settings,target=/root/.m2/settings.xml \
     --mount=type=secret,id=github_token \
     GITHUB_TOKEN="$(cat /run/secrets/github_token)" \
     mvn --batch-mode --quiet dependency:go-offline
+COPY kafka-topics.properties ./
 COPY src ./src
 
 ENTRYPOINT ["sh", "-ec", "mkdir -p /root/.m2 && cp /run/secrets/maven_settings /root/.m2/settings.xml && exec mvn --batch-mode -Pbrowser-e2e verify"]
