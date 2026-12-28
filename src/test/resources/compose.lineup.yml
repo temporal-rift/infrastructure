@@ -3,6 +3,9 @@ services:
   game-service:
     environment:
       GAME_SIMULATION_ENABLED: "true"
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/kafka-client.properties,file:/lineup.yml
+    volumes:
+      - ./target/lineups/fixture/future-events.yml:/lineup.yml:ro
     ports: !override
       - "127.0.0.1:18080:8080"
   timeline-service:

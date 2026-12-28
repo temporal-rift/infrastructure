@@ -13,6 +13,26 @@ import org.junit.jupiter.api.Test;
 
 class LineupTest {
     @Test
+    void everyTraceHasOneObjectivePerSeatAndOnlyOneDenialWhenContested() {
+        for (var table : Lineup.values()) {
+            var independent = new LineupTrace(table, false);
+            var contested = new LineupTrace(table, true);
+            var seats = table.seats();
+            assertThat(seats).extracting(independent::eventIndex).doesNotHaveDuplicates();
+            assertThat(seats)
+                    .allSatisfy(
+                            seat -> assertThat(independent.expectedMarks(seat)).isOne());
+            assertThat(seats)
+                    .filteredOn(seat -> contested.expectedMarks(seat) == 0)
+                    .hasSize(1);
+            assertThat(seats)
+                    .filteredOn(seat -> seat.faction() == Lineup.Faction.ERASERS
+                            || contested.neededCards(seat).contains("STALL"))
+                    .hasSize(1);
+        }
+    }
+
+    @Test
     void coversEveryDistinctTableExactlyOnce() {
         var tables = Arrays.stream(Lineup.values()).map(Lineup::seats).toList();
         var counts = tables.stream().collect(Collectors.groupingBy(List::size, Collectors.counting()));
