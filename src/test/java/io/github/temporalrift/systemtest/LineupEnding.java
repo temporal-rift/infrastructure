@@ -13,19 +13,31 @@ record LineupEnding(TemporalRiftScenario scenario, UUID gameId, List<Actor> play
     private static final int FINAL_ERA = 5;
 
     String verify() {
-        for (int era = 2; era <= FINAL_ERA; era++) {
-            selectHands(era);
-            for (int round = 1; round <= 3; round++) {
-                play(era, round);
-            }
-            for (var player : players) {
-                verifyLedger(player, era);
-            }
+        try (var probe = new KafkaEventProbe();
+                var injector = new KafkaFaultInjector()) {
+            playEra(2);
+            var settlement = probe.awaitSettlement(gameId, 2);
+            injector.redeliver(settlement);
+            playEra(3);
+            // Repeat the same delivery after a later era has settled.
+            injector.redeliver(settlement);
         }
+        playEra(4);
+        playEra(FINAL_ERA);
         for (var player : players) {
             verifyEnding(player);
         }
-        return contested ? " · final 4–2–1, sole winner" : " · final 3–3–1, shared win";
+        return " · era 2 replayed twice" + (contested ? " · final 4–2–1, sole winner" : " · final 3–3–1, shared win");
+    }
+
+    private void playEra(int era) {
+        selectHands(era);
+        for (int round = 1; round <= 3; round++) {
+            play(era, round);
+        }
+        for (var player : players) {
+            verifyLedger(player, era);
+        }
     }
 
     private void selectHands(int era) {
