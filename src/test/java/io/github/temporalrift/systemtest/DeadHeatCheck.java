@@ -17,7 +17,7 @@ enum DeadHeatCheck {
     OUTNUMBERED(true, "STABILIZE", "DETONATE", "DETONATE"),
     UNOPPOSED_TIE(true);
 
-    private static final int ERA = 2;
+    private static final int FINAL_ERA = 5;
     private final boolean cascades;
     private final List<String> reactions;
 
@@ -36,20 +36,31 @@ enum DeadHeatCheck {
     }
 
     String verify(TemporalRiftScenario scenario, UUID gameId, List<Actor> players) {
-        selectHands(scenario, gameId, players);
-        var event = collide(scenario, gameId, players);
+        var ids = new LinkedHashSet<UUID>();
+        int last = this == UNOPPOSED_TIE ? FINAL_ERA : 2;
+        for (int era = 2; era <= last; era++) {
+            var id = playEra(scenario, gameId, players, era);
+            assertThat(ids.add(id)).as("new event in era %d", era).isTrue();
+        }
+        return " · Dead Heat " + name() + (cascades ? " cascaded" : " drawn")
+                + (last == FINAL_ERA ? " · four distinct cascades, five eras" : "");
+    }
+
+    private UUID playEra(TemporalRiftScenario scenario, UUID gameId, List<Actor> players, int era) {
+        selectHands(scenario, gameId, players, era);
+        var event = collide(scenario, gameId, players, era);
         for (int i = 0; i < players.size(); i++) {
             var player = players.get(i);
             var view = scenario.awaitPlayerStateBody(
                     player,
                     gameId,
-                    state -> state.path("eraNumber").asInt() == ERA
+                    state -> state.path("eraNumber").asInt() == era
                             && state.path("phaseContext").path("paradoxOpen").asBoolean()
                             && state.hasNonNull("myEligibleResolutionCards"),
                     "reactive Dead Heat");
             verifyTie(view, event);
             scenario.as(player)
-                    .resolveParadox(gameId, ERA, reaction(i, view, event))
+                    .resolveParadox(gameId, era, reaction(i, view, event))
                     .assertStatus(202);
         }
         var id = UUID.fromString(event.required("eventId").asText());
@@ -57,18 +68,22 @@ enum DeadHeatCheck {
             var history = scenario.awaitGameHistory(
                     player,
                     gameId,
-                    game -> game.era(ERA)
-                            .filter(era ->
-                                    era.outcomes().size() + era.cascadedEvents().size() == players.size())
+                    game -> game.era(era)
+                            .filter(row ->
+                                    row.outcomes().size() + row.cascadedEvents().size() == players.size())
                             .isPresent(),
-                    "all second-era events settled");
-            verifyHistory(history.era(ERA).orElseThrow(), id);
+                    "all events settled in era " + era);
+            verifyHistory(history.era(era).orElseThrow(), id);
+            if (era == FINAL_ERA) {
+                verifyEnding(scenario, player, gameId);
+                continue;
+            }
             var next = scenario.awaitPlayerStateBody(
                     player,
                     gameId,
-                    state -> state.path("eraNumber").asInt() == ERA + 1
+                    state -> state.path("eraNumber").asInt() == era + 1
                             && state.path("activeEvents").size() == players.size(),
-                    "third-era draw");
+                    "carry after era " + era);
             var carried = next.path("activeEvents").values().stream()
                     .filter(card ->
                             "CASCADED".equals(card.path("carryOverState").asText()))
@@ -80,16 +95,38 @@ enum DeadHeatCheck {
                 assertThat(carried).isEmpty();
             }
         }
-        return " · Dead Heat " + name() + (cascades ? " cascaded" : " drawn");
+        return id;
     }
 
-    private static void selectHands(TemporalRiftScenario scenario, UUID gameId, List<Actor> players) {
+    private static void verifyEnding(TemporalRiftScenario scenario, Actor player, UUID gameId) {
+        var state = scenario.awaitPlayerStateBody(
+                player,
+                gameId,
+                view -> "GAME_ENDED".equals(view.path("phase").asText()) && view.hasNonNull("result"),
+                "terminal settlement after four cascades");
+        assertThat(state.path("eraNumber").asInt()).isEqualTo(FINAL_ERA);
+        assertThat(state.hasNonNull("pendingHandSelection")).isFalse();
+        assertThat(state.path("result").path("endReason").asText()).isEqualTo("TIMELINE_STABILIZED");
+        var history = scenario.awaitScoreHistory(
+                player, gameId, scores -> scores.eras().size() == FINAL_ERA, "five banked eras");
+        assertThat(history.eras())
+                .extracting(TemporalRiftScenario.EraMarks::eraNumber)
+                .containsExactly(1, 2, 3, 4, 5);
+        for (var marks : history.eras()) {
+            assertThat(marks.marks()).hasSize(4).allSatisfy(mark -> {
+                assertThat(mark.total()).isOne();
+                assertThat(mark.delta()).isEqualTo(marks.eraNumber() == 1 ? 1 : 0);
+            });
+        }
+    }
+
+    private static void selectHands(TemporalRiftScenario scenario, UUID gameId, List<Actor> players, int era) {
         for (var player : players) {
             var state = scenario.awaitPlayerStateBody(
                     player,
                     gameId,
-                    view -> view.path("eraNumber").asInt() == ERA && view.hasNonNull("pendingHandSelection"),
-                    "second offer");
+                    view -> view.path("eraNumber").asInt() == era && view.hasNonNull("pendingHandSelection"),
+                    "hand offer in era " + era);
             var offer = state.path("pendingHandSelection");
             var cards = offer.path("cards");
             var selected = new LinkedHashSet<UUID>();
@@ -102,23 +139,27 @@ enum DeadHeatCheck {
                 }
                 selected.add(UUID.fromString(card.required("cardInstanceId").asText()));
             }
-            scenario.as(player).selectHand(gameId, ERA, List.copyOf(selected)).assertStatus(202);
+            scenario.as(player).selectHand(gameId, era, List.copyOf(selected)).assertStatus(202);
         }
     }
 
-    private static JsonNode collide(TemporalRiftScenario scenario, UUID gameId, List<Actor> players) {
+    private static JsonNode collide(TemporalRiftScenario scenario, UUID gameId, List<Actor> players, int era) {
         for (int round : List.of(1, 2, 3)) {
             for (var player : players) {
                 var state = scenario.awaitPlayerStateBody(
                         player,
                         gameId,
-                        view -> view.path("eraNumber").asInt() == ERA
+                        view -> view.path("eraNumber").asInt() == era
                                 && ("ACTION_ROUND_" + round)
                                         .equals(view.path("phase").asText())
                                 && view.path("activeEvents").size() == players.size(),
                         "quiet opening before COLLIDE");
                 if (round == 3 && player.equals(players.getLast())) {
-                    var event = state.path("activeEvents").get(0);
+                    var event = state.path("activeEvents").values().stream()
+                            .filter(card ->
+                                    "FRESH".equals(card.path("carryOverState").asText()))
+                            .findFirst()
+                            .orElseThrow(() -> new AssertionError("Missing fresh event in era " + era));
                     var card = Map.of(
                             "cardInstanceId",
                             cardId(state.path("myHand"), "COLLIDE"),
@@ -129,12 +170,12 @@ enum DeadHeatCheck {
                             "targetOutcomeId",
                             LineupTrace.outcome(event, 1));
                     scenario.as(player)
-                            .submitPlan(gameId, ERA, round, Map.of("planId", UUID.randomUUID(), "card", card))
+                            .submitPlan(gameId, era, round, Map.of("planId", UUID.randomUUID(), "card", card))
                             .assertStatus(202);
                     return event;
                 }
                 scenario.as(player)
-                        .lockPlan(gameId, ERA, round, UUID.randomUUID())
+                        .lockPlan(gameId, era, round, UUID.randomUUID())
                         .assertStatus(202);
             }
         }
