@@ -74,31 +74,54 @@ final class KafkaEventProbe implements AutoCloseable {
      * fact and rejects any unrelated event.
      */
     Optional<JsonNode> awaitBandPublication(UUID gameId, int eraNumber, Duration timeout) {
-        return awaitRecord(gameId, eraNumber, "AdjustedBandsPublished", timeout)
+        return Optional.ofNullable(awaitRecords(gameId, eraNumber, Set.of("AdjustedBandsPublished"), timeout)
+                        .get("AdjustedBandsPublished"))
                 .map(delivery -> objectMapper.readTree(delivery.value()));
     }
 
     ConsumerRecord<String, byte[]> awaitSettlement(UUID gameId, int eraNumber) {
-        return awaitRecord(gameId, eraNumber, "EraResolutionCompleted", Duration.ofSeconds(30))
-                .orElseThrow(() -> new AssertionError("Missing settlement for era " + eraNumber));
+        return requiredRecords(gameId, eraNumber, Set.of("EraResolutionCompleted"))
+                .getFirst();
     }
 
-    private Optional<ConsumerRecord<String, byte[]>> awaitRecord(
-            UUID gameId, int eraNumber, String type, Duration timeout) {
+    List<ConsumerRecord<String, byte[]>> reversedEvidence(UUID gameId) {
+        var facts = requiredRecords(gameId, 1, Set.of("RoundResolutionSettled", "EraResolutionCompleted"));
+        if (facts.getFirst().partition() != facts.getLast().partition()) {
+            throw new AssertionError("Expected one partition for the game");
+        }
+        return facts.reversed();
+    }
+
+    private List<ConsumerRecord<String, byte[]>> requiredRecords(UUID gameId, int eraNumber, Set<String> types) {
+        var facts = awaitRecords(gameId, eraNumber, types, Duration.ofSeconds(30));
+        if (!facts.keySet().equals(types)) {
+            throw new AssertionError("Missing Timeline evidence for era " + eraNumber + ", found " + facts.keySet());
+        }
+        return List.copyOf(facts.values());
+    }
+
+    private Map<String, ConsumerRecord<String, byte[]>> awaitRecords(
+            UUID gameId, int eraNumber, Set<String> types, Duration timeout) {
+        var facts = new java.util.LinkedHashMap<String, ConsumerRecord<String, byte[]>>();
         var deadline = Instant.now().plus(timeout);
         while (Instant.now().isBefore(deadline)) {
             for (var consumerRecord : consumer.poll(Duration.ofMillis(500))) {
-                if (!type.equals(header(consumerRecord.headers(), "eventType"))
+                var type = header(consumerRecord.headers(), "eventType");
+                if (type == null
+                        || !types.contains(type)
                         || !gameId.toString().equals(header(consumerRecord.headers(), "gameId"))) {
                     continue;
                 }
                 var payload = objectMapper.readTree(consumerRecord.value());
                 if (payload.path("eraNumber").asInt() == eraNumber) {
-                    return Optional.of(consumerRecord);
+                    facts.putIfAbsent(type, consumerRecord);
+                    if (facts.size() == types.size()) {
+                        return facts;
+                    }
                 }
             }
         }
-        return Optional.empty();
+        return facts;
     }
 
     /**

@@ -6,9 +6,6 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -53,7 +50,7 @@ class TemporalRiftSystemIT {
             victoriaLogsQueryUri("* | unpack_json | traceId:* | spanId:* | limit 1");
     private static final List<String> CENTRALIZED_LOG_SERVICE_TAGS =
             List.of("game-service", "timeline-service", "read-service");
-    private static final URI KAFKA_EXPORTER_METRICS_URI = URI.create("http://localhost:19308/metrics");
+
     private static final String ZIPKIN_TRACES_BASE_URL = "http://localhost:19411/zipkin/api/v2/traces";
     private static final Set<String> TRACE_CONTINUITY_SERVICE_NAMES =
             Set.of("game-service", "timeline-service", "read-service");
@@ -1832,7 +1829,7 @@ class TemporalRiftSystemIT {
     }
 
     private static long deadLetterTopicOffsetSum(String topic) {
-        var metricsBody = fetchRawBody(KAFKA_EXPORTER_METRICS_URI);
+        var metricsBody = KafkaMetrics.scrape();
         var offsetLinePattern = Pattern.compile("kafka_topic_partition_current_offset\\{partition=\"\\d+\",topic=\""
                 + Pattern.quote(topic) + "\"} (\\d+)");
         var matcher = offsetLinePattern.matcher(metricsBody);
@@ -1841,22 +1838,5 @@ class TemporalRiftSystemIT {
             sum += Long.parseLong(matcher.group(1));
         }
         return sum;
-    }
-
-    // kafka-exporter's /metrics endpoint returns Prometheus text exposition format, not JSON -- JsonHttpClient
-    // always parses the response body as JSON, so it can't be reused for this one non-JSON endpoint.
-    private static String fetchRawBody(URI uri) {
-        try {
-            var response = HttpClient.newHttpClient()
-                    .send(
-                            HttpRequest.newBuilder(uri)
-                                    .timeout(Duration.ofSeconds(5))
-                                    .GET()
-                                    .build(),
-                            HttpResponse.BodyHandlers.ofString());
-            return response.body();
-        } catch (Exception exception) {
-            throw new IllegalStateException("Failed to fetch " + uri, exception);
-        }
     }
 }
