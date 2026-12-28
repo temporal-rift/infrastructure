@@ -55,10 +55,15 @@ class LineupIT {
             var player = players.get(seat.seatIndex());
             verifySettlement(player, seat, gameId, result);
         }
+        if (lineup == Lineup.EPW && !trace.contested()) {
+            new TapestryCheck(scenario, gameId, players).verify();
+            result.append("Tapestry blocked erasure · three links confirmed ");
+        }
         if (trace.thresholdCampaign()) {
             verifySuccessors(players, gameId);
             result.append("Rally 40 → 50 with PUSH I · both Weaver successors available ");
         }
+        DeadHeatCheck.forTrace(trace).ifPresent(check -> result.append(check.verify(scenario, gameId, players)));
         if (lineup == Lineup.EPR) {
             var ending = new LineupEnding(scenario, gameId, players, trace.contested());
             result.append(ending.verify());

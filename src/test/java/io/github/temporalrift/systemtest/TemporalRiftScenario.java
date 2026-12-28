@@ -256,6 +256,11 @@ final class TemporalRiftScenario {
             return http.post(gameUri(roundPath(gameId, eraNumber, roundNumber) + "/plan"), actor, plan);
         }
 
+        JsonHttpClient.Response resolveParadox(UUID gameId, int era, Map<String, Object> choice) {
+            return http.post(
+                    gameUri("/games/" + gameId + "/eras/" + era + "/paradox-resolution/actions"), actor, choice);
+        }
+
         JsonHttpClient.Response selectHand(UUID gameId, int eraNumber, List<UUID> keptCardInstanceIds) {
             var body = new LinkedHashMap<String, Object>();
             body.put("keptCardInstanceIds", keptCardInstanceIds);
