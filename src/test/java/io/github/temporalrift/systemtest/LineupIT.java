@@ -53,6 +53,9 @@ class LineupIT {
             var player = players.get(seat.seatIndex());
             verifySettlement(player, seat, gameId, result);
         }
+        if (trace.thresholdCampaign()) {
+            result.append("Rally 40 → 50 with PUSH I ");
+        }
         if (lineup == Lineup.EPR) {
             var ending = new LineupEnding(scenario, gameId, players, trace.contested());
             result.append(ending.verify());
