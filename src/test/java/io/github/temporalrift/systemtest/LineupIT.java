@@ -20,9 +20,11 @@ import tools.jackson.databind.ObjectMapper;
 class LineupIT {
     private static final String CONTROL = "/internal/simulation/v1/";
     private static final List<Integer> PORTS = List.of(18082, 18081, 18080);
+    private static final ObjectMapper JSON = new ObjectMapper();
     private final JsonHttpClient control = new JsonHttpClient();
     private final TemporalRiftScenario scenario = new TemporalRiftScenario();
     private final LineupTrace trace = LineupTrace.requested();
+    private ReservationCheck reservation;
     private final Lineup lineup = trace.lineup();
     private final Map<UUID, String> commitmentEvents = new LinkedHashMap<>();
 
@@ -123,11 +125,16 @@ class LineupIT {
                                     .get(0)
                                     .path("outcomes")
                                     .path(0)
-                                    .hasNonNull("openingWeight"),
+                                    .hasNonNull("openingWeight")
+                            && (!trace.reserves(seat) || ReservationCheck.ready(view, round)),
                     "opening in round " + round);
             trace.verifyOpening(state);
             assertThat(state.path("myRoundPlan").hasNonNull("planId")).isFalse();
             var plan = trace.plan(seat, round, state);
+            if (trace.reserves(seat) && round == 2) {
+                reservation = ReservationCheck.capture(state, player.playerId(), trace.contested());
+                plan.put("special", reservation.special());
+            }
             if (round == 1) {
                 commitmentEvents.put(
                         seat.playerId(),
@@ -180,6 +187,9 @@ class LineupIT {
                 }
             }
             checkVisibility(view);
+            if (reservation != null) {
+                reservation.verifyPrivacy(player, view);
+            }
         }
     }
 
@@ -189,8 +199,7 @@ class LineupIT {
                 for (var field : submitted.entrySet()) {
                     boolean matches = receipt.path(slot)
                             .path(field.getKey().toString())
-                            .asText()
-                            .equals(field.getValue());
+                            .equals(JSON.valueToTree(field.getValue()));
                     assertThat(matches)
                             .as("owner recovers submitted %s field %s", slot, field.getKey())
                             .isTrue();
@@ -230,6 +239,12 @@ class LineupIT {
                         && !state.path("myObjectiveEvaluations").isEmpty(),
                 "first settlement at seat " + seat.seatIndex());
         checkVisibility(view);
+        if (reservation != null) {
+            reservation.verifyPrivacy(player, view);
+            if (trace.reserves(seat)) {
+                reservation.verifyOpening(scenario, player, gameId, result);
+            }
+        }
         var evaluations = view.path("myObjectiveEvaluations");
         assertThat(evaluations.size()).isOne();
         var evaluation = evaluations.get(0);
@@ -264,11 +279,10 @@ class LineupIT {
     }
 
     private void configure(Actor operator, Actor participant) throws IOException {
-        var json = new ObjectMapper();
         var root = Path.of("target", "lineups", lineup.name());
-        var manifest = json.readTree(Files.readString(root.resolve("manifest.json")));
+        var manifest = JSON.readTree(Files.readString(root.resolve("manifest.json")));
         assertThat(manifest.path("experiment").asText()).isEqualTo(lineup.name() + "-" + trace.mode());
-        var rules = json.readTree(Files.readString(root.resolve("effective-rules.json")));
+        var rules = JSON.readTree(Files.readString(root.resolve("effective-rules.json")));
         var context = Map.of(
                 "schemaVersion",
                 1,
