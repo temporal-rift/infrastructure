@@ -56,6 +56,9 @@ record LineupTrace(Lineup lineup, boolean contested) {
         var cards = new java.util.ArrayList<String>();
         if (seat.faction() == REVISIONISTS) {
             cards.add("SWING");
+            if (cancelsMove()) {
+                cards.add("NULLIFY");
+            }
         }
         if (seat.faction() == ACTIVISTS || reweaves(seat)) {
             cards.add("PUSH");
@@ -67,11 +70,31 @@ record LineupTrace(Lineup lineup, boolean contested) {
     }
 
     boolean reweaves(Lineup.Seat seat) {
-        return !contested && lineup == Lineup.ERW && seat.faction() == WEAVERS;
+        return seat.faction() == WEAVERS && (cancelsMove() || (!contested && lineup == Lineup.ERW));
+    }
+
+    boolean cancelsMove() {
+        return contested && lineup == Lineup.ERWA;
+    }
+
+    int anchorIndex(Lineup.Seat seat) {
+        return cancelsMove() ? eventIndex(seat) : 0;
     }
 
     private boolean stalls(Lineup.Seat seat) {
         return contested && seat.faction() != ERASERS && seat.equals(attacker());
+    }
+
+    private void playLink(Map<String, Object> plan, Lineup.Seat seat, int round, JsonNode state) {
+        var events = state.path("activeEvents");
+        if (round == 1) {
+            plan.put("special", special("THREAD", events.get(anchorIndex(seat)), 0));
+        } else if (round == 2) {
+            var destination = events.get(cancelsMove() ? 0 : eventIndex(seat));
+            int branch = cancelsMove() ? 1 : 0;
+            plan.put("special", special("REWEAVE", destination, branch));
+            plan.put("card", card("PUSH", state, destination, branch));
+        }
     }
 
     Map<String, Object> plan(Lineup.Seat seat, int round, JsonNode state) {
@@ -79,15 +102,12 @@ record LineupTrace(Lineup lineup, boolean contested) {
         plan.put("planId", UUID.randomUUID());
         var event = state.path("activeEvents").get(eventIndex(seat));
         if (reweaves(seat)) {
-            var anchor = state.path("activeEvents").get(0);
-            if (round == 1) {
-                plan.put("special", special("THREAD", anchor, 0));
-                return plan;
-            }
-            if (round == 2) {
-                plan.put("special", special("REWEAVE", event, 0));
-                plan.put("card", card("PUSH", state, event, 0));
-            }
+            playLink(plan, seat, round, state);
+            return plan;
+        }
+        if (round == 2 && cancelsMove() && seat.faction() == REVISIONISTS) {
+            var target = Map.of("playerId", rival().playerId().toString(), "slot", "SPECIAL");
+            plan.put("card", Map.of("cardInstanceId", instanceId("NULLIFY", state), "nullifyTargets", List.of(target)));
         }
         if (round == objectiveRound(seat)) {
             switch (seat.faction()) {
@@ -192,11 +212,16 @@ record LineupTrace(Lineup lineup, boolean contested) {
 
     private static Map<String, String> card(String type, JsonNode state, JsonNode event, int index) {
         var card = target(event, index);
-        var instance = state.path("myHand").values().stream()
+        card.put("cardInstanceId", instanceId(type, state));
+        return card;
+    }
+
+    private static String instanceId(String type, JsonNode state) {
+        return state.path("myHand").values().stream()
                 .filter(item -> type.equals(item.path("cardType").asText()))
                 .findFirst()
-                .orElseThrow(() -> new AssertionError("Missing selected " + type));
-        card.put("cardInstanceId", instance.path("cardInstanceId").asText());
-        return card;
+                .orElseThrow(() -> new AssertionError("Missing selected " + type))
+                .path("cardInstanceId")
+                .asText();
     }
 }
