@@ -53,6 +53,10 @@ class LineupIT {
             var player = players.get(seat.seatIndex());
             verifySettlement(player, seat, gameId, result);
         }
+        if (lineup == Lineup.EPR) {
+            var ending = new LineupEnding(scenario, gameId, players, trace.contested());
+            result.append(ending.verify());
+        }
         Files.writeString(
                 Path.of("target", "lineups", lineup.name(), "result.md"),
                 "%s %s · expected/actual marks by seat %s · privacy checked at every seat · manifest `%s`%n%n"
@@ -163,9 +167,9 @@ class LineupIT {
                 if (entry.getKey().equals(player.playerId())) {
                     assertThat(receipt.path("planId").asText()).isEqualTo(id);
                 } else {
-                    assertThat(view.toString().contains(id))
-                            .as("another seat's private plan")
-                            .isFalse();
+                    assertThat(view.toString())
+                            .withFailMessage("Another seat's plan identifier leaked")
+                            .doesNotContain(id);
                 }
             }
             checkVisibility(view);
@@ -225,9 +229,9 @@ class LineupIT {
         assertThat(evaluation.path("playerId").asText())
                 .isEqualTo(player.playerId().toString());
         assertThat(evaluation.path("eraNumber").asInt()).isOne();
-        assertThat(evaluation.path("eventId").asText().equals(commitmentEvents.get(seat.playerId())))
-                .as("evaluation matches the committed event for seat %d", seat.seatIndex())
-                .isTrue();
+        assertThat(evaluation.path("eventId").asText())
+                .withFailMessage("Incorrect committed event for seat %d", seat.seatIndex())
+                .isEqualTo(commitmentEvents.get(seat.playerId()));
         assertThat(evaluation.path("qualified").isBoolean()).isTrue();
         int expected = trace.expectedMarks(seat);
         assertThat(evaluation.path("qualified").asBoolean())

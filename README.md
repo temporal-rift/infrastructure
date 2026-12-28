@@ -318,7 +318,9 @@ The independent case uses 50/35/15 openings. The contested case uses 50/30/20 an
 a rival with Annihilate or Stall. The deal includes Push, Swing and Stall. Players use their
 issued hand sizes and submit plans through REST. The checks compare private evaluations and
 public marks after the first era. The run summary records expected and actual marks by seat
-and the manifest digest. These cases do not cover five-era endings.
+and the manifest digest. The EPR cases continue through all five eras and verify each seat's
+ledger, the final scores and the winners. The independent game ends 3–3–1 and the contested
+game ends 4–2–1.
 
 Lineup tests also bind Timeline to loopback port `18081`. If interrupted, check that the run
 has stopped and run `bash scripts/cleanup-lineup.sh` before retrying. It uses the project name
