@@ -74,7 +74,7 @@ record LineupTrace(Lineup lineup, boolean contested) {
         var plan = new LinkedHashMap<String, Object>();
         plan.put("planId", UUID.randomUUID());
         var event = state.path("activeEvents").get(eventIndex(seat));
-        if (round == 1) {
+        if (round == objectiveRound(seat)) {
             switch (seat.faction()) {
                 case PROPHETS -> {
                     var write = target(event, 0);
@@ -90,19 +90,22 @@ record LineupTrace(Lineup lineup, boolean contested) {
                 }
                 case WEAVERS -> plan.put("special", special("THREAD", event, 0));
                 case ACTIVISTS -> plan.put("card", card("PUSH", state, event, 0));
-                case ERASERS -> {
-                    /* Annihilate opens in round two. */
-                }
-            }
-        } else if (round == 2) {
-            if (seat.faction() == ERASERS) {
-                plan.put("special", special("ANNIHILATE", event, 0));
-            } else if (stalls(seat)) {
-                var disputed = state.path("activeEvents").get(rival().seatIndex());
-                plan.put("card", card("STALL", state, disputed, 0));
+                case ERASERS -> plan.put("special", special("ANNIHILATE", event, 0));
             }
         }
+        if (round == 2 && stalls(seat)) {
+            var disputed = state.path("activeEvents").get(rival().seatIndex());
+            plan.put("card", card("STALL", state, disputed, 0));
+        }
         return plan;
+    }
+
+    // Leave one seat without a move in each round so the logical clock controls closure.
+    int objectiveRound(Lineup.Seat seat) {
+        if (lineup.seats().getFirst().faction() == ERASERS) {
+            return seat.faction() == ERASERS ? 2 : 1;
+        }
+        return seat.equals(lineup.seats().getLast()) ? 2 : 1;
     }
 
     void verifyOpening(JsonNode state) {

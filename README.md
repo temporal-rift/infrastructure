@@ -313,10 +313,13 @@ The manual System E2E workflow runs both scripts for all 16 lineups on separate 
 when `lineup_rounds` is selected. Ordinary system and PR runs skip these fixtures.
 
 The script creates a fresh Compose project and uses the isolated control API to pin the seats,
-seed and resolved rules. A test catalog keeps the event identities, themes and successors.
+seed and resolved rules. Config Server serves the same generated files used to build the
+manifest. A test catalog keeps the event identities, themes and successors.
 The independent case uses 50/35/15 openings. The contested case uses 50/30/20 and targets
 a rival with Annihilate or Stall. The deal includes Push, Swing and Stall. Players use their
-issued hand sizes and submit plans through REST. The checks compare private evaluations and
+issued hand sizes and submit plans through REST. During the first era, one idle seat waits
+out each round. The operator advances the logical clock only after every submitted plan
+has been checked from all seats, including the final submission. The checks compare private evaluations and
 public marks after the first era. The run summary records expected and actual marks by seat
 and the manifest digest. The EPR cases continue through all five eras and verify each seat's
 ledger, the final scores and the winners. The independent game ends 3–3–1 and the contested

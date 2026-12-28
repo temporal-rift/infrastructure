@@ -46,7 +46,7 @@ class LineupIT {
         }
         declareCampaign(players, gameId);
         for (int round = 1; round <= 3; round++) {
-            playRound(players, gameId, round);
+            playRound(players, gameId, round, operator);
         }
         var result = new StringBuilder();
         for (var seat : lineup.seats()) {
@@ -107,8 +107,9 @@ class LineupIT {
         }
     }
 
-    private void playRound(List<Actor> players, UUID gameId, int round) {
+    private void playRound(List<Actor> players, UUID gameId, int round, Actor operator) {
         var plans = new LinkedHashMap<UUID, Map<String, Object>>();
+        String deadline = null;
         for (int position = 0; position < players.size(); position++) {
             var seat = lineup.seats().get((position + round - 1) % players.size());
             var player = players.get(seat.seatIndex());
@@ -116,6 +117,7 @@ class LineupIT {
                     player,
                     gameId,
                     view -> inRound(view, round)
+                            && view.path("deadlines").hasNonNull("actionRoundExpiresAt")
                             && view.path("activeEvents").size() == players.size()
                             && view.path("activeEvents")
                                     .get(0)
@@ -134,8 +136,10 @@ class LineupIT {
                                 .path("eventId")
                                 .asText());
             }
-            if (position == players.size() - 1) {
-                verifyReceipts(players, gameId, plans);
+            // Keep one idle seat pending until every submitted receipt is verified.
+            if (deadline == null && plan.size() == 1) {
+                deadline = state.path("deadlines").path("actionRoundExpiresAt").asText();
+                continue;
             }
             var accepted = scenario.as(player).submitPlan(gameId, 1, round, plan);
             assertThat(accepted.status())
@@ -145,6 +149,9 @@ class LineupIT {
                     .isEqualTo(plan.get("planId").toString());
             plans.put(player.playerId(), plan);
         }
+        assertThat(deadline).as("idle seat deadline in round %d", round).isNotBlank();
+        verifyReceipts(players, gameId, plans);
+        advance(operator, deadline);
     }
 
     private void verifyReceipts(List<Actor> players, UUID gameId, Map<UUID, Map<String, Object>> plans) {
@@ -289,6 +296,25 @@ class LineupIT {
             assertThat(checkpoint.path("caseKey").asText())
                     .isEqualTo(manifest.path("case").asText());
             assertThat(checkpoint.path("rulesDigest")).isEqualTo(manifest.path("effectiveRulesDigest"));
+        }
+    }
+
+    private void advance(Actor operator, String target) {
+        for (int port : PORTS) {
+            var checkpoint = control.get(endpoint(port, "checkpoint"), operator)
+                    .assertStatus(200)
+                    .body();
+            control.put(
+                            endpoint(port, "clock"),
+                            operator,
+                            Map.of(
+                                    "expectedRevision",
+                                    checkpoint.path("revision").asLong(),
+                                    "operationId",
+                                    UUID.randomUUID(),
+                                    "targetTime",
+                                    target))
+                    .assertStatus(200);
         }
     }
 

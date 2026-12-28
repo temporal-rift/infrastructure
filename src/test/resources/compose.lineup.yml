@@ -1,5 +1,8 @@
 # Use only with the isolated E2E issuer and a fresh project for each lineup.
 services:
+  config-server:
+    volumes:
+      - ./target/lineups/fixture:/config:ro
   game-service:
     environment:
       GAME_SIMULATION_ENABLED: "true"
