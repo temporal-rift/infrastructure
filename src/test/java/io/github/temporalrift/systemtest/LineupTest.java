@@ -19,6 +19,7 @@ class LineupTest {
                 var seats = table.seats();
                 assertThat(seats).anyMatch(seat -> trace.objectiveRound(seat) == 2);
                 assertThat(seats)
+                        .filteredOn(seat -> !trace.reweaves(seat))
                         .anyMatch(seat -> trace.objectiveRound(seat) == 1
                                 && !trace.neededCards(seat).contains("STALL"));
             }

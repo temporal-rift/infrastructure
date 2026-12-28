@@ -113,6 +113,9 @@ class LineupIT {
         for (int position = 0; position < players.size(); position++) {
             var seat = lineup.seats().get((position + round - 1) % players.size());
             var player = players.get(seat.seatIndex());
+            if (round > 1 && trace.reweaves(seat)) {
+                verifyPendingLink(player, gameId, round, round == 2 ? 0 : trace.eventIndex(seat));
+            }
             var state = scenario.awaitPlayerStateBody(
                     player,
                     gameId,
@@ -152,6 +155,23 @@ class LineupIT {
         assertThat(deadline).as("idle seat deadline in round %d", round).isNotBlank();
         verifyReceipts(players, gameId, plans);
         advance(operator, deadline);
+    }
+
+    private void verifyPendingLink(Actor player, UUID gameId, int round, int eventIndex) {
+        scenario.awaitPlayerStateBody(
+                player,
+                gameId,
+                view -> {
+                    if (!inRound(view, round) || view.path("activeEvents").size() <= eventIndex) {
+                        return false;
+                    }
+                    var event = view.path("activeEvents").get(eventIndex);
+                    var link = view.path("weaverConnection").path("pendingLink");
+                    return event.required("eventId").equals(link.path("eventId"))
+                            && LineupTrace.outcome(event, 0)
+                                    .equals(link.path("outcomeId").asText());
+                },
+                "pending Weaver link in round " + round);
     }
 
     private void verifyReceipts(List<Actor> players, UUID gameId, Map<UUID, Map<String, Object>> plans) {
