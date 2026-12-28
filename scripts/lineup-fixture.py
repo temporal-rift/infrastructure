@@ -16,7 +16,10 @@ def prepare(trace, lineup):
     game = yaml.safe_load((config / "game-service.yml").read_text(encoding="utf-8"))
     game["game"]["rules"]["hand-deal-forced-types"] = ["PUSH", "SWING", "STALL"]
     campaign = lineup == "EWA" and trace == "independent"
-    if campaign:
+    cancel = lineup == "ERWA" and trace == "contested"
+    if cancel:
+        game["game"]["rules"]["hand-deal-forced-types"] = ["PUSH", "SWING", "NULLIFY"]
+    if campaign or cancel:
         game["game"]["rules"]["card-grade-weights"] = {"I": 100, "II": 0, "III": 0}
     (target / "game-service.yml").write_text(yaml.safe_dump(game), encoding="utf-8")
 

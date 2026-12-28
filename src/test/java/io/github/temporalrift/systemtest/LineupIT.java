@@ -152,7 +152,12 @@ class LineupIT {
             var seat = lineup.seats().get((position + round - 1) % players.size());
             var player = players.get(seat.seatIndex());
             if (round > 1 && trace.reweaves(seat)) {
-                verifyPendingLink(player, gameId, round, round == 2 ? 0 : trace.eventIndex(seat));
+                if (round == 3 && trace.cancelsMove()) {
+                    verifySurvivingPush(player, gameId);
+                } else {
+                    verifyPendingLink(
+                            player, gameId, round, round == 2 ? trace.anchorIndex(seat) : trace.eventIndex(seat));
+                }
             }
             var state = scenario.awaitPlayerStateBody(
                     player,
@@ -200,6 +205,27 @@ class LineupIT {
         advance(operator, deadline);
     }
 
+    private void verifySurvivingPush(Actor player, UUID gameId) {
+        var view = scenario.awaitPlayerStateBody(
+                player,
+                gameId,
+                state -> inRound(state, 3) && pushVisible(state),
+                "uncancelled PUSH moves the second branch of Y out of LOW");
+        assertThat(view.path("weaverConnection").hasNonNull("pendingLink")).isFalse();
+    }
+
+    // Only round two publishes bands. No other plan touches Y, whose second outcome opens at 30.
+    private static boolean pushVisible(JsonNode view) {
+        var destination = view.path("activeEvents").get(0);
+        var outcome = LineupTrace.outcome(destination, 1);
+        return view.path("publicBands").values().stream()
+                .filter(event -> event.path("eventId").equals(destination.required("eventId")))
+                .filter(event -> event.path("observedInRound").asInt() == 2)
+                .flatMap(event -> event.path("outcomes").values().stream())
+                .anyMatch(branch -> outcome.equals(branch.path("outcomeId").asText())
+                        && "MEDIUM".equals(branch.path("band").asText()));
+    }
+
     private void verifyPendingLink(Actor player, UUID gameId, int round, int eventIndex) {
         scenario.awaitPlayerStateBody(
                 player,
@@ -208,6 +234,7 @@ class LineupIT {
                     if (!inRound(view, round) || view.path("activeEvents").size() <= eventIndex) {
                         return false;
                     }
+
                     var event = view.path("activeEvents").get(eventIndex);
                     var link = view.path("weaverConnection").path("pendingLink");
                     return event.required("eventId").equals(link.path("eventId"))
