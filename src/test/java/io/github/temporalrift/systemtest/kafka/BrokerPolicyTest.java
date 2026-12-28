@@ -144,6 +144,42 @@ class BrokerPolicyTest {
     }
 
     @Test
+    void readCanOnlyWriteDeadLettersForItsThreeSubscriptions() {
+        var policy = BrokerPolicy.load(topics, Map.of());
+        assertThat(policy.grants())
+                .filteredOn(acl -> "User:read-service".equals(acl.entry().principal())
+                        && acl.entry().operation() == AclOperation.WRITE)
+                .extracting(acl -> acl.pattern().name())
+                .containsExactlyInAnyOrder("game.events.dlq", "timeline.events.dlq", "game.actor-round-plans.dlq");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "1 timeline-service -",
+                "1 game-service,read-service -",
+                "1 timeline-service,read-service read-service"
+            })
+    void rejectsDeadLetterPolicyDrift(String row) {
+        topics.setProperty("game.events.dlq", row);
+        assertThatIllegalArgumentException().isThrownBy(() -> BrokerPolicy.load(topics, Map.of()));
+    }
+
+    @Test
+    void grantOrderDoesNotChangeThePolicy() {
+        var expected = BrokerPolicy.load(topics, Map.of());
+        topics.setProperty("timeline.events", "604800000 timeline-service read-service,game-service observed");
+        topics.setProperty("game.events.dlq", "2592000000 read-service,timeline-service -");
+        assertThat(BrokerPolicy.load(topics, Map.of())).isEqualTo(expected);
+    }
+
+    @Test
+    void rejectsDeadLettersWithoutASource() {
+        topics.setProperty("unknown.dlq", "1 read-service -");
+        assertThatIllegalArgumentException().isThrownBy(() -> BrokerPolicy.load(topics, Map.of()));
+    }
+
+    @Test
     void laneCanOnlyInjectOnExplicitRequest() {
         var lane = Map.of("KAFKA_AUDIENCE", "simulation", "SIMULATION_LANE", "lane-a");
         var policy = BrokerPolicy.load(topics, lane);

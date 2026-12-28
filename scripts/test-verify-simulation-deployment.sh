@@ -376,6 +376,8 @@ SIMULATION_MANIFEST="$bundle_root/manifest.json" assert_failure_contains "retain
 bad_policy="$fixtures_dir/invalid-topics.properties"
 for edit in 's/ observed$//' 's/ game-service / lane-bot /' 's/^game.events=/*=/' \
   '/^game.commands=/s/=[0-9]*/=0/' '/^game.commands=/s/=[0-9]*/=9223372036854775808/' \
+  '/^game.events.dlq=/s/,read-service//' \
+  '/^timeline.events.dlq=/s/ -$/ read-service/' \
   '/^timeline.events=/s/game-service,read-service/read-service/' \
   '/^timeline.events=/s/game-service,read-service/game-service,game-service/' \
   's/^timeline.events=/timeline.=/' '/^game.actor-round-plans=/s/$/ observed/'; do
@@ -386,6 +388,7 @@ done
 
 sed -e 's/\r$//' -e '/^game.commands=/s/=[0-9]*/=9223372036854775807/' \
   -e '/^timeline.events=/s/game-service,read-service/read-service,game-service/' \
+  -e '/^game.events.dlq=/s/timeline-service,read-service/read-service,timeline-service/' \
   "$repo_root/kafka-topics.properties" > "$bad_policy"
 SIMULATION_KAFKA_POLICY="$bad_policy" run_validator "$valid_root"
 

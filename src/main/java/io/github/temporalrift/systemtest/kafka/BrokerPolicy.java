@@ -44,8 +44,8 @@ record BrokerPolicy(Map<String, String> retention, Set<AclBinding> grants) {
                 throw new IllegalArgumentException("Invalid timeline readers");
             }
             retention.put(name, fields[0]);
-            serviceGrant(grants, name, fields[1], WRITE);
-            for (String reader : fields[2].split(",")) {
+            addWriters(grants, topics, name, fields[1], fields[2]);
+            for (String reader : fields[2].split(",", -1)) {
                 serviceGrant(grants, name, reader, READ);
             }
             if (!name.startsWith("game.actor-round-plans") && !name.startsWith("game.round-resolution")) {
@@ -57,6 +57,25 @@ record BrokerPolicy(Map<String, String> retention, Set<AclBinding> grants) {
         }
         addFixtureGrants(grants, environment);
         return new BrokerPolicy(Map.copyOf(retention), Set.copyOf(grants));
+    }
+
+    private static void addWriters(
+            Set<AclBinding> grants, Properties topics, String name, String writers, String readers) {
+        if (!name.endsWith(".dlq")) {
+            var target = topics.getProperty(name + ".dlq", "").strip().split("\\s+");
+            if (target.length != 3 || !Set.of(readers.split(",", -1)).equals(Set.of(target[1].split(",", -1)))) {
+                throw new IllegalArgumentException("Dead-letter writers must match source readers");
+            }
+            serviceGrant(grants, name, writers, WRITE);
+            return;
+        }
+        var source = name.substring(0, name.length() - ".dlq".length());
+        if (!"-".equals(readers) || source.endsWith(".dlq") || !topics.containsKey(source)) {
+            throw new IllegalArgumentException("Invalid dead-letter source or readers");
+        }
+        for (String writer : writers.split(",", -1)) {
+            serviceGrant(grants, name, writer, WRITE);
+        }
     }
 
     private static void serviceGrant(Set<AclBinding> grants, String name, String service, AclOperation operation) {

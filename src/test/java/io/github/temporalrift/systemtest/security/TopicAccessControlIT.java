@@ -210,13 +210,34 @@ class TopicAccessControlIT {
         assertCanProduce(SecureKafka.timelineServiceProperties(), "game.events.dlq");
         assertCanProduce(SecureKafka.timelineServiceProperties(), "game.round-resolution.dlq");
         assertCanProduce(SecureKafka.readServiceProperties(), "game.actor-round-plans.dlq");
+        assertCanProduce(SecureKafka.readServiceProperties(), "game.events.dlq");
+        assertCanProduce(SecureKafka.readServiceProperties(), "timeline.events.dlq");
         assertCanProduce(SecureKafka.gameServiceProperties(), "timeline.events.dlq");
         assertCanProduce(SecureKafka.gameServiceProperties(), "game.commands.dlq");
     }
 
     @Test
+    void readCannotConsumeDeadLettersOrParkFrozenRounds() {
+        var read = SecureKafka.readServiceProperties();
+        read.put(ConsumerConfig.GROUP_ID_CONFIG, "read-service.dlq-it");
+        var timeout = Duration.ofSeconds(10);
+        for (var topic : List.of("game.events.dlq", "timeline.events.dlq")) {
+            try (var consumer = consumerFor(read)) {
+                consumer.subscribe(List.of(topic));
+                assertThatThrownBy(() -> consumer.poll(timeout)).isInstanceOf(TopicAuthorizationException.class);
+            }
+        }
+        try (var producer = producerFor(SecureKafka.readServiceProperties())) {
+            var future = producer.send(new ProducerRecord<>("game.round-resolution.dlq", "key", "denied"));
+            assertThatThrownBy(future::get)
+                    .isInstanceOf(ExecutionException.class)
+                    .cause()
+                    .isInstanceOf(TopicAuthorizationException.class);
+        }
+    }
+
+    @Test
     void producingOutsideGrantedTopicSetIsDeniedAndLogged() {
-        // read-service may only write its restricted receipt DLQ.
         try (var producer = producerFor(SecureKafka.readServiceProperties())) {
             var future = producer.send(new ProducerRecord<>("game.events", "key", "should-be-denied"));
             assertThatThrownBy(future::get)
@@ -277,8 +298,10 @@ class TopicAccessControlIT {
 
     private static void assertCanProduce(Properties properties, String topic) throws Exception {
         try (var producer = producerFor(properties)) {
-            producer.send(new ProducerRecord<>(topic, "key", UUID.randomUUID().toString()))
+            var result = producer.send(new ProducerRecord<>(
+                            topic, 1, "key", UUID.randomUUID().toString()))
                     .get();
+            assertThat(result.partition()).isOne();
         }
     }
 }

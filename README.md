@@ -56,8 +56,8 @@ README. Its dev server routes API paths to the owning service the same way the p
 | `game.actor-round-plans.dlq` | Restricted dead-letter | Holds actor-private receipts that read-service could not process. |
 | `timeline.events` | Domain events | Carries resolved timeline events for game-service and read-service. |
 | `game.commands` | Commands | Carries commands for game-service. |
-| `game.events.dlq` | Dead-letter | Holds game event records that timeline-service could not process after retries. |
-| `timeline.events.dlq` | Dead-letter | Holds timeline event records that game-service could not process after retries. |
+| `game.events.dlq` | Dead-letter | Holds game events that timeline-service or read-service could not process after retries. |
+| `timeline.events.dlq` | Dead-letter | Holds timeline events that game-service or read-service could not process after retries. |
 | `game.commands.dlq` | Dead-letter | Holds command records that game-service could not process after retries. |
 <!-- kafka-topology:end -->
 
