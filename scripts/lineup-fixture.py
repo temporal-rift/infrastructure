@@ -17,6 +17,8 @@ def prepare(trace, lineup):
     game["game"]["rules"]["hand-deal-forced-types"] = ["PUSH", "SWING", "STALL"]
     campaign = lineup == "EWA" and trace == "independent"
     cancel = lineup == "ERWA" and trace == "contested"
+    if lineup == "EPRW" or (trace == "contested" and lineup in ("ERW", "EPW")):
+        game["game"]["rules"]["hand-deal-forced-types"] = ["PUSH", "SWING", "COLLIDE"]
     if cancel:
         game["game"]["rules"]["hand-deal-forced-types"] = ["PUSH", "SWING", "NULLIFY"]
     if campaign or cancel:
