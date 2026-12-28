@@ -50,18 +50,22 @@ class LineupIT {
         for (int round = 1; round <= 3; round++) {
             playRound(players, gameId, round, operator);
         }
-        var result = new StringBuilder();
-        for (var seat : lineup.seats()) {
-            var player = players.get(seat.seatIndex());
-            verifySettlement(player, seat, gameId, result);
+        var result = verifyFirstEra(players, gameId);
+        try (var probe = new KafkaEventProbe();
+                var injector = new KafkaFaultInjector()) {
+            var reversed = probe.reversedEvidence(gameId);
+            injector.redeliver(reversed.getFirst());
+            KafkaMetrics.awaitConsumption(injector.redeliver(reversed.getLast()));
         }
+        assertThat(verifyFirstEra(players, gameId).toString()).isEqualTo(result.toString());
+        result.append(" · reversed replay verified");
         if (lineup == Lineup.EPW && !trace.contested()) {
             new TapestryCheck(scenario, gameId, players).verify();
-            result.append("Tapestry blocked erasure · three links confirmed ");
+            result.append(" · Tapestry blocked erasure · three links confirmed ");
         }
         if (trace.thresholdCampaign()) {
             verifySuccessors(players, gameId);
-            result.append("Rally 40 → 50 with PUSH I · both Weaver successors available ");
+            result.append(" · Rally 40 → 50 with PUSH I · both Weaver successors available ");
         }
         DeadHeatCheck.forTrace(trace).ifPresent(check -> result.append(check.verify(scenario, gameId, players)));
         if (lineup == Lineup.EPR) {
@@ -320,6 +324,14 @@ class LineupIT {
         for (var player : state.path("players")) {
             assertThat(player.hasNonNull("faction")).isFalse();
         }
+    }
+
+    private StringBuilder verifyFirstEra(List<Actor> players, UUID gameId) {
+        var result = new StringBuilder();
+        for (var seat : lineup.seats()) {
+            verifySettlement(players.get(seat.seatIndex()), seat, gameId, result);
+        }
+        return result;
     }
 
     private void verifySettlement(Actor player, Lineup.Seat seat, UUID gameId, StringBuilder result) {

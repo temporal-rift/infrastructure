@@ -10,6 +10,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import tools.jackson.databind.ObjectMapper;
@@ -110,11 +111,11 @@ final class KafkaFaultInjector implements AutoCloseable {
         }
     }
 
-    void redeliver(ConsumerRecord<String, byte[]> delivery) {
+    RecordMetadata redeliver(ConsumerRecord<String, byte[]> delivery) {
         var copy = new ProducerRecord<>(
                 TIMELINE_EVENTS_TOPIC, delivery.partition(), delivery.key(), delivery.value(), delivery.headers());
         try {
-            producer.send(copy).get(15, java.util.concurrent.TimeUnit.SECONDS);
+            return producer.send(copy).get(15, java.util.concurrent.TimeUnit.SECONDS);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Settlement replay interrupted", interrupted);
