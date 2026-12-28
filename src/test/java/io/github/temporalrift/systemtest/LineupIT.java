@@ -54,7 +54,8 @@ class LineupIT {
             verifySettlement(player, seat, gameId, result);
         }
         if (trace.thresholdCampaign()) {
-            result.append("Rally 40 → 50 with PUSH I ");
+            verifySuccessors(players, gameId);
+            result.append("Rally 40 → 50 with PUSH I · both Weaver successors available ");
         }
         if (lineup == Lineup.EPR) {
             var ending = new LineupEnding(scenario, gameId, players, trace.contested());
@@ -64,6 +65,38 @@ class LineupIT {
                 Path.of("target", "lineups", lineup.name(), "result.md"),
                 "%s %s · expected/actual marks by seat %s · privacy checked at every seat · manifest `%s`%n%n"
                         .formatted(lineup, trace.mode(), result, System.getProperty("manifestDigest")));
+    }
+
+    private void verifySuccessors(List<Actor> players, UUID gameId) {
+        var weaver = lineup.seats().stream()
+                .filter(seat -> seat.faction() == Lineup.Faction.WEAVERS)
+                .findFirst()
+                .orElseThrow();
+        for (var player : players) {
+            var view = scenario.awaitPlayerStateBody(
+                    player,
+                    gameId,
+                    state -> state.path("weaverConnection").path("eraNumber").asInt() == 2
+                            && state.path("activeEvents").size() == players.size(),
+                    "public second-era Weaver options");
+            var connection = view.path("weaverConnection");
+            assertThat(connection.path("playerId").asText())
+                    .isEqualTo(weaver.playerId().toString());
+            assertThat(connection.path("activeLinks").path(0).path("eventId").asText())
+                    .isEqualTo(commitmentEvents.get(weaver.playerId()));
+            var themes = connection.path("successorThemes").values();
+            assertThat(themes).hasSize(2).doesNotHaveDuplicates();
+            var matches = view.path("activeEvents").values().stream()
+                    .filter(event -> themes.contains(event.required("theme")))
+                    .toList();
+            assertThat(matches)
+                    .extracting(event -> event.required("theme"))
+                    .containsExactlyInAnyOrderElementsOf(themes);
+            assertThat(connection.path("openingMatchingEventIds").values())
+                    .containsExactlyInAnyOrderElementsOf(matches.stream()
+                            .map(event -> event.required("eventId"))
+                            .toList());
+        }
     }
 
     private void selectHand(Lineup.Seat seat, Actor player, UUID gameId, JsonNode offer) {
