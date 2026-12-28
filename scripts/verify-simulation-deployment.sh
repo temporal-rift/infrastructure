@@ -166,13 +166,25 @@ awk '
     if (field[1] == "timeline.events" && $3 != "game-service,read-service" &&
         $3 != "read-service,game-service") exit 1
   }
-  $2 !~ /^(-|game-service|timeline-service|read-service)$/ {exit 1}
+  {
+    if (field[1] ~ /\.dlq$/) {
+      if ($3 != "-") exit 1
+      writers[field[1]] = $2
+    } else {
+      if ($2 !~ /^(-|game-service|timeline-service|read-service)$/) exit 1
+      readers[field[1] ".dlq"] = $3
+    }
+  }
   $3 !~ /^(-|(game-service|timeline-service|read-service)(,(game-service|timeline-service|read-service))*)$/ {exit 1}
   NF == 4 {
     if ($4 != "observed" || field[1] !~ /^(game|timeline)\.events$/) exit 1
     seen[field[1]]++
   }
-  END {if (seen["game.events"] != 1 || seen["timeline.events"] != 1) exit 1}
+  END {
+    if (seen["game.events"] != 1 || seen["timeline.events"] != 1) exit 1
+    for (topic in writers) if (writers[topic] != readers[topic]) exit 1
+    for (topic in readers) if (!(topic in writers)) exit 1
+  }
 ' "$policy" || fail "Invalid Kafka topic policy or observer access."
 
 # --- Memory limits ---

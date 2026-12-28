@@ -376,6 +376,8 @@ SIMULATION_MANIFEST="$bundle_root/manifest.json" assert_failure_contains "retain
 bad_policy="$fixtures_dir/invalid-topics.properties"
 for edit in 's/ observed$//' 's/ game-service / lane-bot /' 's/^game.events=/*=/' \
   '/^game.commands=/s/=[0-9]*/=0/' '/^game.commands=/s/=[0-9]*/=9223372036854775808/' \
+  '/^game.events.dlq=/s/,read-service//' \
+  '/^timeline.events.dlq=/s/ -$/ read-service/' \
   '/^timeline.events=/s/game-service,read-service/read-service/' \
   '/^timeline.events=/s/game-service,read-service/game-service,game-service/' \
   's/^timeline.events=/timeline.=/' '/^game.actor-round-plans=/s/$/ observed/'; do
