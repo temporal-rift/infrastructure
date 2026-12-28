@@ -79,7 +79,7 @@ record LineupTrace(Lineup lineup, boolean contested) {
                 case PROPHETS -> {
                     var write = target(event, 0);
                     write.put("specialAction", "FORESIGHT");
-                    write.put("foresightMode", "WRITE");
+                    write.put("foresightMode", reserves(seat) ? "WRITE_AND_PREVIEW" : "WRITE");
                     plan.put("special", write);
                 }
                 case REVISIONISTS -> {
@@ -109,6 +109,10 @@ record LineupTrace(Lineup lineup, boolean contested) {
             plan.put("card", card("STALL", state, disputed, 0));
         }
         return plan;
+    }
+
+    boolean reserves(Lineup.Seat seat) {
+        return seat.faction() == PROPHETS && lineup == (contested ? Lineup.PRWA : Lineup.PWA);
     }
 
     // Leave one seat without a move in each round so the logical clock controls closure.

@@ -20,6 +20,7 @@ class LineupTest {
                 assertThat(seats).anyMatch(seat -> trace.objectiveRound(seat) == 2);
                 assertThat(seats)
                         .anyMatch(seat -> trace.objectiveRound(seat) == 1
+                                && !trace.reserves(seat)
                                 && !trace.neededCards(seat).contains("STALL"));
             }
         }
