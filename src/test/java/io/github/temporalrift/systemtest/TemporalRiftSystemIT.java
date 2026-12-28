@@ -25,7 +25,6 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import java.util.stream.StreamSupport;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -88,9 +87,7 @@ class TemporalRiftSystemIT {
     // Corrupt names an opponent; every other budgeted special names an event outcome.
     private static final String CORRUPT = "CORRUPT";
 
-    // Matches the Config Server E2E profile's game.rules.max-eras: enough eras to reach a terminal state
-    // (win, collapse, or stabilization) without playing out all five production eras of real combat.
-    private static final int E2E_MAX_ERAS = 2;
+    private static final int E2E_MAX_ERAS = 5;
 
     private final TemporalRiftScenario scenario = new TemporalRiftScenario();
     private final JsonHttpClient httpClient = new JsonHttpClient();
@@ -212,8 +209,8 @@ class TemporalRiftSystemIT {
 
         // Both probes now have guaranteed material every run: the E2E Config Server profile's
         // `hand-deal-forced-types` forces TRACE (round-1-ineligible, not player-targeting) and NULLIFY
-        // (player-targeting, not round-restricted) into every player's seven-card deal, and
-        // `chooseEraOneHand` already keeps one of each when selecting the five-card hand. Neither probe can
+        // (player-targeting, not round-restricted) into every player's deal, and
+        // `chooseEraOneHand` already keeps one of each when selecting the hand. Neither probe can
         // be asserted on every single call, though — TRACE is only ineligible in round 1, and a probe
         // consumes no card, so which specific call ends up exercising each one still varies by player/round.
         // Tracking across the whole scenario and asserting both fired at least once keeps the guarantee
@@ -519,7 +516,7 @@ class TemporalRiftSystemIT {
                     mainScanner,
                     gameId,
                     candidate -> candidate.eraNumber() == 2
-                            && candidate.pendingHand().size() == 7
+                            && candidate.hasPendingOffer()
                             && !candidate.activeEvents().isEmpty(),
                     mainScanner.name() + " reaches the era-2 deal");
             assertThat(afterEra.revealedIntel())
@@ -610,16 +607,36 @@ class TemporalRiftSystemIT {
             assertThat(afterActionlessRound.revealedIntel()).isNotEmpty();
         }
 
-        // Era 2 is the E2E profile's configured max era, so driving it to completion deterministically reaches
-        // GAME_ENDED (via win, collapse, or stabilization at the max-eras boundary -- the same guarantee
-        // gameReachesGameEndedWithAgreeingFinalScoresAndRevealedFactions relies on) rather than opening an era 3
-        // that doesn't exist. The previous step leaves the era-2 Scan's intel active, so the game ends with
-        // current-era intel in place rather than an already-empty projection that would trivially satisfy this.
         @Test
         @Order(9)
-        void gameEndingDirectlyFromEraTwoClearsActiveCurrentEraIntel() {
+        void finalEraClearsCurrentScanIntel() {
+            completeRoundWithEmptyPlans(2, 3);
+            for (int era = 3; era < E2E_MAX_ERAS; era++) {
+                dealAndSelectHand(gameId, allPlayers, era, TemporalRiftSystemIT::chooseScanScenarioHand);
+                for (int round = 1; round <= 3; round++) {
+                    completeRoundWithEmptyPlans(era, round);
+                }
+            }
+            dealAndSelectHand(gameId, allPlayers, E2E_MAX_ERAS, TemporalRiftSystemIT::chooseScanScenarioHand);
+            var scanner = awaitPlayerAtEraRound(mainScanner, gameId, E2E_MAX_ERAS, 1);
+            var scan = scanCard(scanner);
+            var targets = scanner.activeEvents().stream()
+                    .limit(scanTargetCount(scan, scanner))
+                    .map(ActiveEvent::eventId)
+                    .toList();
+            scenario.as(mainScanner)
+                    .playCardTargetingEvents(gameId, E2E_MAX_ERAS, 1, scan, targets)
+                    .assertStatus(202);
+            scenario.awaitPlayerState(
+                    mainScanner,
+                    gameId,
+                    state -> state.eraNumber() == E2E_MAX_ERAS
+                            && state.probabilityIntelFor(targets.getFirst()).isPresent(),
+                    "final era Scan is active");
+            completeRoundWithEmptyPlans(E2E_MAX_ERAS, 2);
             var roundThreeStates = allPlayers.stream()
-                    .collect(Collectors.toMap(player -> player, player -> awaitPlayerAtEraRound(player, gameId, 2, 3)));
+                    .collect(Collectors.toMap(
+                            player -> player, player -> awaitPlayerAtEraRound(player, gameId, E2E_MAX_ERAS, 3)));
             assertThat(roundThreeStates.get(mainScanner).hand())
                     .filteredOn(card -> "STALL".equals(card.cardType()))
                     .as("the main scanner holds STALL in the final era")
@@ -627,20 +644,25 @@ class TemporalRiftSystemIT {
                     .allSatisfy(card -> assertThat(card.isPlayableThisRound())
                             .as("STALL is unavailable in the configured final era")
                             .isFalse());
-            for (var player : allPlayers) {
-                playAnyEligibleAction(player, allPlayers, gameId, 2, 3, roundThreeStates.get(player), List.of());
-            }
+            completeRoundWithEmptyPlans(E2E_MAX_ERAS, 3);
 
             var afterGameEnd = scenario.awaitPlayerState(
                     mainScanner,
                     gameId,
                     candidate -> "GAME_ENDED".equals(candidate.phase()),
-                    mainScanner.name() + " reaches GAME_ENDED directly from era 2");
+                    mainScanner.name() + " reaches GAME_ENDED after the final era");
             assertThat(afterGameEnd.revealedIntel())
                     .as("scan intel is cleared when the game ends directly, not only at an era boundary")
                     .isEmpty();
-            assertThat(afterGameEnd.probabilityIntelFor(eraTwoTargetEventIds.getFirst()))
-                    .isEmpty();
+        }
+
+        private void completeRoundWithEmptyPlans(int era, int round) {
+            awaitEveryoneAtRound(allPlayers, gameId, era, round);
+            for (var player : allPlayers) {
+                scenario.as(player)
+                        .lockPlan(gameId, era, round, UUID.randomUUID())
+                        .assertStatus(202);
+            }
         }
     }
 
@@ -797,7 +819,8 @@ class TemporalRiftSystemIT {
     }
 
     // Every deal includes the three cards needed for the Scan, Stall, and Nullify interactions.
-    private static List<UUID> chooseScanScenarioHand(List<Card> offer) {
+    private static List<UUID> chooseScanScenarioHand(PlayerState state) {
+        var offer = state.pendingHand();
         var kept = new ArrayList<Card>();
         for (var type : List.of("SCAN", "STALL", "NULLIFY")) {
             offer.stream()
@@ -808,7 +831,7 @@ class TemporalRiftSystemIT {
         }
         offer.stream()
                 .filter(card -> !kept.contains(card))
-                .limit(5 - kept.size())
+                .limit(state.requiredSelectionCount() - kept.size())
                 .forEach(kept::add);
         return kept.stream().map(Card::cardInstanceId).toList();
     }
@@ -861,17 +884,8 @@ class TemporalRiftSystemIT {
         }
     }
 
-    // Five seats put every faction at the table, so the Revisionist, Eraser and Activist always play. Every action is
-    // chosen by this test, so each expected score is derived from what actually happened (the real winners and
-    // `consequentialErasures` timeline published) and compared with what game-service scored:
-    //   - Rewrite: the era's winner decides a hit (+4) or a miss (-1), through the served SECRET_OUTCOME_MISSED.
-    //   - Expose: +2 only when the exposed Round-1 signature is on the event the Activist declared that era. Era one
-    //     exposes a signature on the declared event, era two one on another event, so both branches are certain.
-    //   - Annihilate: a credit is only legal for an erasure timeline listed as consequential.
-    // The roll decides whether a given Rewrite hits and whether a given erasure changes the winner, so one game cannot
-    // force every branch of those two. The domain tests pin each branch; this test proves the services agree.
     @Test
-    void contestedYieldRulesScoreTheSameWayTimelineAndGameServiceDecidedThem() {
+    void contestedPlansBankOnlyQualifiedAppliedObjectives() {
         var players = Stream.of("Host", "Player two", "Player three", "Player four", "Player five")
                 .map(Actor::named)
                 .toList();
@@ -879,12 +893,8 @@ class TemporalRiftSystemIT {
             var gameId = startGameWithPlayers(players.getFirst(), players.subList(1, players.size()));
             dealAndSelectHand(gameId, players, 1, TemporalRiftSystemIT::chooseHandKeepingPush);
 
-            var contestedEras = new ArrayList<ContestedEra>();
-            var previousEventIds = Set.<UUID>of();
             for (var eraNumber = 1; eraNumber <= E2E_MAX_ERAS; eraNumber++) {
-                var era = playContestedEra(gameId, players, eraNumber, previousEventIds);
-                contestedEras.add(era);
-                previousEventIds = era.eventIds();
+                playContestedEra(gameId, players, eraNumber);
 
                 var currentEra = eraNumber;
                 var afterEra = players.stream()
@@ -895,10 +905,7 @@ class TemporalRiftSystemIT {
                 }
                 for (var player : players) {
                     scenario.as(player)
-                            .selectHand(
-                                    gameId,
-                                    currentEra + 1,
-                                    chooseHandKeepingPush(afterEra.get(player).pendingHand()))
+                            .selectHand(gameId, currentEra + 1, chooseHandKeepingPush(afterEra.get(player)))
                             .assertStatus(202);
                 }
             }
@@ -912,27 +919,12 @@ class TemporalRiftSystemIT {
 
             var outcomesApplied =
                     outcomeProbe.drainOutcomesApplied(gameId, Duration.ofSeconds(5), Duration.ofMinutes(2));
-            for (var era : contestedEras) {
-                verifyContestedEraScores(gameId, era, outcomesApplied);
-            }
+            assertThat(outcomesApplied).isNotEmpty();
+            verifyContestedMarks(gameId, players, outcomesApplied);
         }
     }
 
-    // One era's script: who plays what, and on which event, so the expectations can be derived afterwards.
-    private record ContestedEra(
-            int eraNumber,
-            Actor revisionist,
-            Actor eraser,
-            Actor activist,
-            UUID declaredEventId,
-            UUID rewriteEventId,
-            UUID rewriteOutcomeId,
-            UUID annihilatedEventId,
-            UUID annihilatedOutcomeId,
-            UUID exposedEventId,
-            Set<UUID> eventIds) {}
-
-    private ContestedEra playContestedEra(UUID gameId, List<Actor> players, int eraNumber, Set<UUID> previousEventIds) {
+    private void playContestedEra(UUID gameId, List<Actor> players, int eraNumber) {
         var states = new LinkedHashMap<Actor, PlayerState>();
         for (var player : players) {
             states.put(
@@ -943,9 +935,7 @@ class TemporalRiftSystemIT {
                             candidate -> candidate.eraNumber() == eraNumber
                                     && candidate.myFaction() != null
                                     // Five seats draw five events per era (events-per-era by player count).
-                                    && candidate.activeEvents().size() >= 3
-                                    && candidate.activeEvents().stream()
-                                            .noneMatch(event -> previousEventIds.contains(event.eventId())),
+                                    && candidate.activeEvents().size() >= 3,
                             player.name() + " sees era " + eraNumber + "'s events and own faction"));
         }
         var byFaction = states.entrySet().stream()
@@ -959,18 +949,27 @@ class TemporalRiftSystemIT {
         var weaver = byFaction.get("WEAVERS");
 
         var events = states.get(activist).activeEvents();
-        // Era one: the Weaver's Push lands on the declared event, so Expose must score. Era two: on another event,
-        // so Expose must not. The Rewrite event and the erased event are kept apart from each other.
+        // Vary whether the exposed action and the declaration address the same event.
         var declaredEvent = events.get(0);
         var pushedEvent = eraNumber == 1 ? events.get(0) : events.get(1);
-        var rewriteEvent = events.get(2);
         var annihilatedEvent = eraNumber == 1 ? events.get(1) : events.get(0);
 
         declareRallyInsideTheWindow(activist, gameId, eraNumber, declaredEvent);
 
         awaitEveryoneAtRound(players, gameId, eraNumber, 1);
+        var rewriteEvent = awaitPlayerAtEraRound(revisionist, gameId, eraNumber, 1).activeEvents().stream()
+                .filter(event -> event.trailingOutcome().isPresent())
+                .filter(event -> !event.eventId().equals(annihilatedEvent.eventId()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("No trailing opening outcome for Rewrite"));
         scenario.as(revisionist)
-                .playSpecial(gameId, eraNumber, 1, "REWRITE", rewriteEvent.eventId(), targetOutcome(rewriteEvent))
+                .playSpecial(
+                        gameId,
+                        eraNumber,
+                        1,
+                        "REWRITE",
+                        rewriteEvent.eventId(),
+                        rewriteEvent.trailingOutcome().orElseThrow())
                 .assertStatus(202);
         var weaverRoundOne = scenario.awaitPlayerState(
                 weaver,
@@ -995,20 +994,7 @@ class TemporalRiftSystemIT {
                 .playSpecial(
                         gameId, eraNumber, 2, "ANNIHILATE", annihilatedEvent.eventId(), targetOutcome(annihilatedEvent))
                 .assertStatus(202);
-
-        // Round 3 stays empty: its timer closes it and the era resolves.
-        return new ContestedEra(
-                eraNumber,
-                revisionist,
-                eraser,
-                activist,
-                declaredEvent.eventId(),
-                rewriteEvent.eventId(),
-                targetOutcome(rewriteEvent),
-                annihilatedEvent.eventId(),
-                targetOutcome(annihilatedEvent),
-                pushedEvent.eventId(),
-                events.stream().map(ActiveEvent::eventId).collect(Collectors.toSet()));
+        // Round 3 stays empty until the timer closes it.
     }
 
     private void awaitEveryoneAtRound(List<Actor> players, UUID gameId, int eraNumber, int roundNumber) {
@@ -1043,7 +1029,8 @@ class TemporalRiftSystemIT {
     }
 
     // Keeps the Push the Expose set-up needs, then fills with cards playable in every round.
-    private static List<UUID> chooseHandKeepingPush(List<Card> offer) {
+    private static List<UUID> chooseHandKeepingPush(PlayerState state) {
+        var offer = state.pendingHand();
         var kept = new ArrayList<Card>();
         offer.stream()
                 .filter(card -> "PUSH".equals(card.cardType()))
@@ -1052,115 +1039,63 @@ class TemporalRiftSystemIT {
         var fillers = offer.stream()
                 .filter(card -> !kept.contains(card))
                 .sorted(Comparator.comparingInt(card -> isRoundRestrictedType(card.cardType()) ? 1 : 0))
-                .limit(5L - kept.size())
+                .limit(state.requiredSelectionCount() - kept.size())
                 .toList();
         kept.addAll(fillers);
         return kept.stream().map(Card::cardInstanceId).toList();
     }
 
-    private void verifyContestedEraScores(UUID gameId, ContestedEra era, List<JsonNode> outcomesApplied) {
-        var eraOutcomes = outcomesApplied.stream()
-                .filter(outcome -> outcome.path("eraNumber").asInt() == era.eraNumber())
-                .collect(Collectors.toMap(
-                        outcome -> UUID.fromString(outcome.path("eventId").asText()),
-                        Function.identity(),
-                        (a, b) -> a));
-        assertThat(eraOutcomes.values())
-                .as("every OutcomeApplied of era %d carries the consequence list, empty when none", era.eraNumber())
-                .allSatisfy(outcome -> assertThat(
-                                outcome.path("consequentialErasures").isArray())
-                        .isTrue());
-
-        // Each player reads their own history: opponents' faction-identifying reasons are hidden before the reveal.
-        await().atMost(Duration.ofSeconds(60))
-                .pollInterval(Duration.ofSeconds(1))
-                .untilAsserted(() -> {
-                    var revisionistHistory = scenario.awaitScoreHistory(
-                            era.revisionist(),
-                            gameId,
-                            history -> history.eras().stream().anyMatch(e -> e.eraNumber() == era.eraNumber()),
-                            "the Revisionist's era-" + era.eraNumber() + " score history");
-                    var activistHistory = scenario.awaitScoreHistory(
-                            era.activist(),
-                            gameId,
-                            history -> history.eras().stream().anyMatch(e -> e.eraNumber() == era.eraNumber()),
-                            "the Activist's era-" + era.eraNumber() + " score history");
-                    var eraserHistory = scenario.awaitScoreHistory(
-                            era.eraser(),
-                            gameId,
-                            history -> history.eras().stream().anyMatch(e -> e.eraNumber() == era.eraNumber()),
-                            "the Eraser's era-" + era.eraNumber() + " score history");
-
-                    verifyRewriteScore(era, eraOutcomes, revisionistHistory);
-                    verifyExposeScore(era, activistHistory);
-                    verifyAnnihilateScore(era, eraOutcomes, eraserHistory);
-                });
-    }
-
-    private static void verifyRewriteScore(
-            ContestedEra era, Map<UUID, JsonNode> eraOutcomes, TemporalRiftScenario.ScoreHistory history) {
-        var won = history.deltas(era.eraNumber(), era.revisionist().playerId(), "SECRET_OUTCOME_WON");
-        var missed = history.deltas(era.eraNumber(), era.revisionist().playerId(), "SECRET_OUTCOME_MISSED");
-        var resolved = eraOutcomes.get(era.rewriteEventId());
-        if (resolved == null) {
-            // Stalled or cascaded: the Rewrite is neither a win nor a miss.
-            assertThat(won).as("Rewrite on an unresolved event wins nothing").isEmpty();
-            assertThat(missed)
-                    .as("Rewrite on an unresolved event misses nothing")
-                    .isEmpty();
-        } else if (era.rewriteOutcomeId()
-                .toString()
-                .equals(resolved.path("winningOutcomeId").asText())) {
-            assertThat(won)
-                    .as("a Rewrite that hit")
-                    .singleElement()
-                    .satisfies(delta -> assertThat(delta.pointsDelta()).isEqualTo(4));
-            assertThat(missed).as("a Rewrite that hit does not also miss").isEmpty();
-        } else {
-            assertThat(missed)
-                    .as("a Rewrite that missed carries the served SECRET_OUTCOME_MISSED penalty")
-                    .singleElement()
-                    .satisfies(delta -> assertThat(delta.pointsDelta()).isEqualTo(-1));
-            assertThat(won).as("a Rewrite that missed does not also win").isEmpty();
+    private void verifyContestedMarks(UUID gameId, List<Actor> players, List<JsonNode> applied) {
+        var history = scenario.awaitScoreHistory(
+                players.getFirst(), gameId, value -> value.eras().size() == E2E_MAX_ERAS, "all five banked eras");
+        var seats = players.stream().map(Actor::playerId).toList();
+        for (var player : players) {
+            var own = scenario.as(player)
+                    .getScoreHistory(gameId)
+                    .assertStatus(200)
+                    .body();
+            assertThat(TemporalRiftScenario.ScoreHistory.from(own)).isEqualTo(history);
+            var state =
+                    scenario.as(player).getPlayerState(gameId).assertStatus(200).body();
+            var evaluations = state.path("myObjectiveEvaluations");
+            assertThat(evaluations.isArray()).isTrue();
+            assertThat(evaluations.values())
+                    .allSatisfy(
+                            evaluation -> assertThat(evaluation.path("playerId").asText())
+                                    .isEqualTo(player.playerId().toString()));
+            int total = 0;
+            for (int index = 0; index < E2E_MAX_ERAS; index++) {
+                var era = history.eras().get(index);
+                assertThat(era.eraNumber()).isEqualTo(index + 1);
+                assertThat(era.marks())
+                        .extracting(TemporalRiftScenario.Mark::playerId)
+                        .containsExactlyElementsOf(seats);
+                var mark = era.marks().get(seats.indexOf(player.playerId()));
+                int delta = earnedMark(evaluations, applied, era.eraNumber());
+                total += delta;
+                assertThat(mark.delta()).isEqualTo(delta);
+                assertThat(mark.total()).isEqualTo(total);
+            }
+            assertThat(state.path("myObjectiveMarks").asInt(-1)).isEqualTo(total);
         }
     }
 
-    private static void verifyExposeScore(ContestedEra era, TemporalRiftScenario.ScoreHistory history) {
-        var exposed = history.deltas(era.eraNumber(), era.activist().playerId(), "EXPOSE_SIGNATURE_REVEALED");
-        if (era.exposedEventId().equals(era.declaredEventId())) {
-            assertThat(exposed)
-                    .as("an Expose revealing a signature on the declared event scores")
-                    .singleElement()
-                    .satisfies(delta -> assertThat(delta.pointsDelta()).isEqualTo(2));
-        } else {
-            assertThat(exposed)
-                    .as("an Expose revealing a signature on another event than the declared one scores nothing")
-                    .isEmpty();
+    static int earnedMark(JsonNode evaluations, List<JsonNode> applied, int era) {
+        var own = evaluations.values().stream()
+                .filter(row -> row.path("eraNumber").asInt() == era)
+                .toList();
+        assertThat(own).hasSizeLessThanOrEqualTo(1);
+        if (own.isEmpty() || !own.getFirst().path("qualified").asBoolean()) {
+            return 0;
         }
+        var target = own.getFirst().path("eventId").asText();
+        return applied.stream()
+                        .anyMatch(event -> event.path("eraNumber").asInt() == era
+                                && event.path("eventId").asText().equals(target))
+                ? 1
+                : 0;
     }
 
-    private static void verifyAnnihilateScore(
-            ContestedEra era, Map<UUID, JsonNode> eraOutcomes, TemporalRiftScenario.ScoreHistory history) {
-        var credits = history.deltas(era.eraNumber(), era.eraser().playerId(), "ANNIHILATED_OUTCOME");
-        var resolved = eraOutcomes.get(era.annihilatedEventId());
-        var consequential = resolved != null
-                && StreamSupport.stream(resolved.path("consequentialErasures").spliterator(), false)
-                        .anyMatch(id -> era.annihilatedOutcomeId().toString().equals(id.asText()));
-        if (!consequential) {
-            assertThat(credits)
-                    .as("an erasure timeline did not list as consequential earns no Annihilate credit")
-                    .isEmpty();
-        } else {
-            // Consequential is necessary, not sufficient: the erased outcome must also have been the leader.
-            assertThat(credits).as("at most one credit for the one erasure").hasSizeLessThanOrEqualTo(1);
-            credits.forEach(delta -> assertThat(delta.pointsDelta()).isEqualTo(3));
-        }
-    }
-
-    // Bounded by E2E_MAX_ERAS rather than looping forever: with game.rules.max-eras set to that
-    // value in the E2E Config Server profile, the game is guaranteed to reach GAME_ENDED (via win, collapse, or
-    // stabilization) at or before that era's resolution, so exceeding it is a genuine defect worth failing
-    // loudly on rather than silently retrying past this scenario's time budget.
     private Map<Actor, PlayerState> playUntilGameEnded(UUID gameId, List<Actor> players) {
         for (var eraNumber = 1; eraNumber <= E2E_MAX_ERAS; eraNumber++) {
             playEraToCompletion(gameId, players, eraNumber);
@@ -1174,7 +1109,7 @@ class TemporalRiftSystemIT {
             }
 
             for (var player : players) {
-                var keptCardIds = chooseAlwaysPlayableHand(afterEra.get(player).pendingHand());
+                var keptCardIds = chooseAlwaysPlayableHand(afterEra.get(player));
                 scenario.as(player)
                         .selectHand(gameId, currentEra + 1, keptCardIds)
                         .assertStatus(202);
@@ -1183,23 +1118,13 @@ class TemporalRiftSystemIT {
         throw new AssertionError("Game did not reach GAME_ENDED within " + E2E_MAX_ERAS + " configured eras");
     }
 
-    // The game can end mid-era-loop (a score-threshold win or a timeline collapse) instead of only ever
-    // advancing to the next era's deal (a timeline stabilization at the max-eras boundary) -- awaiting
-    // either as one predicate is what makes this scenario robust to whichever terminal condition the
-    // random card play actually triggers, rather than assuming era-by-era advancement is the only path.
-    //
-    // Unlike era one's deal (checked with hand().isEmpty() in dealAndSelectHand, since there's no prior
-    // era's hand to linger), HandDealt only fills pendingHandSelection -- it never touches myHand, so a
-    // later era's myHand still holds the previous era's five selected cards until this era's own
-    // HandSelected resolves it. Requiring hand().isEmpty() here would wait forever for a state that never
-    // occurs past era one.
+    // A later deal can coexist with the previous hand until the player confirms the new selection.
     private PlayerState awaitEraAdvancedOrGameEnded(Actor player, UUID gameId, int currentEraNumber) {
         return scenario.awaitPlayerState(
                 player,
                 gameId,
                 candidate -> "GAME_ENDED".equals(candidate.phase())
-                        || (candidate.eraNumber() == currentEraNumber + 1
-                                && candidate.pendingHand().size() == 7),
+                        || (candidate.eraNumber() == currentEraNumber + 1 && candidate.hasPendingOffer()),
                 player.name() + " reaches GAME_ENDED or the era-" + (currentEraNumber + 1) + " deal");
     }
 
@@ -1238,10 +1163,10 @@ class TemporalRiftSystemIT {
             int roundNumber,
             PlayerState state,
             List<ActiveEvent> previousRoundEvents) {
-        // An early Stall locks this target for later rounds; the dedicated Scan scenario covers that interaction.
+        // STALL changes the next round’s targets and is covered in the dedicated Scan scenario.
         var eligible = state.hand().stream()
                 .filter(Card::isPlayableThisRound)
-                .filter(card -> !"STALL".equals(card.cardType()) || roundNumber == 3)
+                .filter(card -> !"STALL".equals(card.cardType()))
                 .toList();
         if (eligible.isEmpty()) {
             return;
@@ -1300,9 +1225,9 @@ class TemporalRiftSystemIT {
         for (var player : players) {
             var expected = finalStates.get(player);
             var actual = finalScores.forPlayer(player.playerId()).orElseThrow();
-            assertThat(actual.score())
+            assertThat(actual.objectiveMarks())
                     .as("%s's final score agrees between game-service and read-service", player.name())
-                    .isEqualTo(expected.myScore());
+                    .isEqualTo(expected.myObjectiveMarks());
             assertThat(actual.faction())
                     .as("%s's revealed faction agrees between game-service and read-service", player.name())
                     .isEqualTo(readSideFaction(expected, player));
@@ -1311,7 +1236,7 @@ class TemporalRiftSystemIT {
 
     private static boolean scoresAgree(ScoreBoard board, Actor player, PlayerState readState) {
         return board.forPlayer(player.playerId())
-                .filter(entry -> entry.score() == readState.myScore())
+                .filter(entry -> entry.objectiveMarks() == readState.myObjectiveMarks())
                 .filter(entry -> entry.faction() != null && entry.faction().equals(readSideFaction(readState, player)))
                 .isPresent();
     }
@@ -1371,13 +1296,7 @@ class TemporalRiftSystemIT {
         var otherStates = otherPlayers.stream()
                 .collect(Collectors.toMap(player -> player, player -> awaitPlayerAtRound(player, gameId, 2)));
 
-        // Duplicate submission: PlayCardCommandHandler looks the card up in hand before ActionRound.submit()
-        // ever runs its own pendingPlayerIds check, so a genuine duplicate probe needs a second, still-held
-        // card, not a resubmission of the same one (that would hit CardNotInHandException, 422-01, instead of
-        // the duplicate check). Which of the two non-budgeted players still holds two such cards after round
-        // 1's play is a property of the random deal, not something either specific player is guaranteed to
-        // have — so the prober is picked dynamically (whoever has the most) instead of assuming it's always
-        // the first one.
+        // A new plan ID conflicts even if the player repeats the same selection.
         var duplicateProber = otherPlayers.stream()
                 .max(Comparator.comparingInt(player ->
                         eligibleEventTargetingCards(otherStates.get(player)).size()))
@@ -1387,13 +1306,7 @@ class TemporalRiftSystemIT {
                 .findFirst()
                 .orElseThrow();
 
-        var proberCards = eligibleEventTargetingCards(otherStates.get(duplicateProber));
-        assertThat(proberCards)
-                .as("at least one non-budgeted player needs two eligible event-targeting cards to probe duplicate"
-                        + " submission")
-                .hasSizeGreaterThanOrEqualTo(2);
-        var firstCard = proberCards.get(0);
-        var secondCard = proberCards.get(1);
+        var firstCard = eligibleEventTargetingCard(otherStates.get(duplicateProber));
         var proberEvent =
                 targetEventFor(firstCard, otherStates.get(duplicateProber).activeEvents(), previousRoundEvents);
         var firstSource = TWO_OUTCOME_CARD_TYPES.contains(firstCard.cardType()) ? sourceOutcome(proberEvent) : null;
@@ -1401,13 +1314,10 @@ class TemporalRiftSystemIT {
                 .playCard(gameId, 1, 2, firstCard, proberEvent.eventId(), firstSource, targetOutcome(proberEvent))
                 .assertStatus(202);
 
-        var secondEvent =
-                targetEventFor(secondCard, otherStates.get(duplicateProber).activeEvents(), previousRoundEvents);
-        var secondSource = TWO_OUTCOME_CARD_TYPES.contains(secondCard.cardType()) ? sourceOutcome(secondEvent) : null;
         var duplicate = scenario.as(duplicateProber)
-                .playCard(gameId, 1, 2, secondCard, secondEvent.eventId(), secondSource, targetOutcome(secondEvent));
+                .playCard(gameId, 1, 2, firstCard, proberEvent.eventId(), firstSource, targetOutcome(proberEvent));
         duplicate.assertStatus(409);
-        assertThat(duplicate.body().path("code").asText()).isEqualTo("409-02");
+        assertThat(duplicate.body().path("code").asText()).isEqualTo("409-11");
 
         // Forged target: an owned card against a fabricated event/outcome id is rejected before round
         // mutation, so the submitting player can still submit normally afterward.
@@ -1416,9 +1326,15 @@ class TemporalRiftSystemIT {
         var forged = scenario.as(budgetedPlayer)
                 .playCard(gameId, 1, 2, budgetedCard, UUID.randomUUID(), null, UUID.randomUUID());
         forged.assertStatus(422);
-        assertThat(forged.body().path("code").asText()).isEqualTo("422-06");
+        assertThat(forged.body().path("code").asText()).isEqualTo("422-03");
+        assertThat(forged.body().path("slot").asText()).isEqualTo("CARD");
 
         var budgetedEvent = targetEventFor(budgetedCard, budgetedState.activeEvents(), previousRoundEvents);
+        // Probe the spent special before locking the card, otherwise a plan conflict masks the budget.
+        var reuse = playBudgetedSpecial(budgetedPlayer, players, gameId, 1, 2, budgetedSpecial, budgetedEvent);
+        reuse.assertStatus(409);
+        assertThat(reuse.body().path("code").asText()).isEqualTo("409-10");
+
         var budgetedSource =
                 TWO_OUTCOME_CARD_TYPES.contains(budgetedCard.cardType()) ? sourceOutcome(budgetedEvent) : null;
         scenario.as(budgetedPlayer)
@@ -1431,12 +1347,6 @@ class TemporalRiftSystemIT {
                         budgetedSource,
                         targetOutcome(budgetedEvent))
                 .assertStatus(202);
-
-        // Once-per-era budget: the budget check runs before ActionRound's own duplicate check, so reusing
-        // the special after already submitting a card this round still fails with the budget's own code.
-        var reuse = playBudgetedSpecial(budgetedPlayer, players, gameId, 1, 2, budgetedSpecial, budgetedEvent);
-        reuse.assertStatus(409);
-        assertThat(reuse.body().path("code").asText()).isEqualTo("409-10");
 
         submitEligibleAction(
                 plainSubmitter,
@@ -1570,7 +1480,8 @@ class TemporalRiftSystemIT {
 
         var currentState = PlayerState.from(
                 scenario.as(player).getPlayerState(gameId).assertStatus(200).body());
-        assertThat(currentState.pendingPlayerIds()).contains(player.playerId());
+        assertThat(currentState.readyPlayerIds()).doesNotContain(player.playerId());
+        assertThat(currentState.hand()).contains(ineligibleCard.get());
         return true;
     }
 
@@ -1614,7 +1525,7 @@ class TemporalRiftSystemIT {
                 .filter(candidate -> !PLAYER_TARGETING_CARD_TYPES.contains(candidate.cardType()))
                 .filter(candidate -> !MULTI_TARGET_CARD_TYPES.contains(candidate.cardType()))
                 .filter(candidate -> !DECOY.equals(candidate.cardType()))
-                .filter(candidate -> !"STALL".equals(candidate.cardType()) || "ACTION_ROUND_3".equals(state.phase()))
+                .filter(candidate -> !"STALL".equals(candidate.cardType()))
                 .toList();
     }
 
@@ -1673,13 +1584,9 @@ class TemporalRiftSystemIT {
                 host, gameId, board -> board.eraNumber() == 1 && board.scores().size() == players.size());
 
         for (var player : players) {
-            var laterState = scenario.awaitPlayerState(
-                    player,
-                    gameId,
-                    candidate -> candidate.eraNumber() >= 2 && candidate.hand().size() == 5,
-                    player.name() + " reaches a later era with a fresh hand");
-            assertThat(laterState.myScore())
-                    .isEqualTo(scores.forPlayer(player.playerId()).orElseThrow().score());
+            var laterState = awaitPlayerAtEraRound(player, gameId, 2, 1);
+            assertThat(laterState.myObjectiveMarks())
+                    .isEqualTo(scores.forPlayer(player.playerId()).orElseThrow().objectiveMarks());
             assertThat(laterState.activeEvents()).hasSize(3);
 
             var eraOneCardIds = eraOneStates.get(player).hand().stream()
@@ -1697,7 +1604,8 @@ class TemporalRiftSystemIT {
                     gameId,
                     candidate -> candidate.era(2).isPresent(),
                     player.name() + " era-two history is durable");
-            assertThat(history.era(2).orElseThrow().myHand()).hasSize(5);
+            assertThat(history.era(2).orElseThrow().myHand())
+                    .hasSize(laterState.hand().size());
         }
     }
 
@@ -1765,7 +1673,7 @@ class TemporalRiftSystemIT {
         return gameId;
     }
 
-    // `hand` is the confirmed playable hand and `pendingHand` the unresolved seven-card deal — they are
+    // `hand` is the confirmed playable hand and `pendingHand` the unresolved deal — they are
     // separate fields in the contract, not two states of one field. HandDealt fills only
     // pendingHandSelection and never touches myHand, so myHand keeps showing the previous era's five
     // selected cards (empty only for era one, which has none) until this era's own HandSelected resolves it.
@@ -1774,7 +1682,7 @@ class TemporalRiftSystemIT {
     }
 
     private void dealAndSelectHand(
-            UUID gameId, List<Actor> players, int eraNumber, Function<List<Card>, List<UUID>> handChooser) {
+            UUID gameId, List<Actor> players, int eraNumber, Function<PlayerState, List<UUID>> handChooser) {
         // Round 1 cannot open until every player has selected, so all offers are awaited and selected
         // before any player's post-selection state is awaited — awaiting the post-selection state per player
         // in a single pass would deadlock the first player on a round-open signal that depends on selections
@@ -1786,12 +1694,11 @@ class TemporalRiftSystemIT {
                     scenario.awaitPlayerState(
                             player,
                             gameId,
-                            candidate -> candidate.eraNumber() == eraNumber
-                                    && candidate.pendingHand().size() == 7,
-                            player.name() + " receives the pending seven-card era-" + eraNumber + " deal"));
+                            candidate -> candidate.eraNumber() == eraNumber && candidate.hasPendingOffer(),
+                            player.name() + " receives the pending era-" + eraNumber + " deal"));
         }
         for (var player : players) {
-            var keptCardIds = handChooser.apply(pendingOffers.get(player).pendingHand());
+            var keptCardIds = handChooser.apply(pendingOffers.get(player));
             scenario.as(player).selectHand(gameId, eraNumber, keptCardIds).assertStatus(202);
         }
     }
@@ -1799,20 +1706,22 @@ class TemporalRiftSystemIT {
     // Unlike chooseEraOneHand (which deliberately keeps round-restricted cards to probe rejection —
     // already proven by #7's scenario), this keeps only cards playable in every round so the game-end
     // scenario's per-round submission doesn't stall on timers waiting for a player with nothing eligible.
-    private static List<UUID> chooseAlwaysPlayableHand(List<Card> offer) {
+    private static List<UUID> chooseAlwaysPlayableHand(PlayerState state) {
+        var offer = state.pendingHand();
         var kept = new ArrayList<Card>();
         offer.stream()
                 .filter(card -> !isRoundRestrictedType(card.cardType()))
-                .limit(5)
+                .limit(state.requiredSelectionCount())
                 .forEach(kept::add);
         offer.stream()
                 .filter(card -> !kept.contains(card))
-                .limit(5 - kept.size())
+                .limit(state.requiredSelectionCount() - kept.size())
                 .forEach(kept::add);
         return kept.stream().map(Card::cardInstanceId).toList();
     }
 
-    private static List<UUID> chooseEraOneHand(List<Card> offer) {
+    private static List<UUID> chooseEraOneHand(PlayerState state) {
+        var offer = state.pendingHand();
         var kept = new ArrayList<Card>();
         offer.stream()
                 .filter(card -> isRoundRestrictedType(card.cardType()))
@@ -1830,7 +1739,7 @@ class TemporalRiftSystemIT {
         offer.stream()
                 .filter(card -> !kept.contains(card))
                 .sorted(Comparator.comparingInt(card -> ROUND_THREE_INELIGIBLE_TYPES.contains(card.cardType()) ? 1 : 0))
-                .limit(5 - kept.size())
+                .limit(state.requiredSelectionCount() - kept.size())
                 .forEach(kept::add);
         return kept.stream().map(Card::cardInstanceId).toList();
     }
@@ -1845,7 +1754,7 @@ class TemporalRiftSystemIT {
                     candidate -> candidate.eraNumber() == 1
                             && "ACTION_ROUND_1".equals(candidate.phase())
                             && candidate.myFaction() != null
-                            && candidate.hand().size() == 5
+                            && !candidate.hand().isEmpty()
                             && candidate.activeEvents().size() == 3
                             && candidate.players().size() == 3,
                     player.name() + " receives private era-one state");
