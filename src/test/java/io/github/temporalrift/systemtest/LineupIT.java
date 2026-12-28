@@ -55,6 +55,10 @@ class LineupIT {
             var player = players.get(seat.seatIndex());
             verifySettlement(player, seat, gameId, result);
         }
+        if (lineup == Lineup.EPW && !trace.contested()) {
+            new TapestryCheck(scenario, gameId, players).verify();
+            result.append("Tapestry blocked erasure · three links confirmed ");
+        }
         if (trace.thresholdCampaign()) {
             verifySuccessors(players, gameId);
             result.append("Rally 40 → 50 with PUSH I · both Weaver successors available ");
