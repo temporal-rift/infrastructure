@@ -166,6 +166,14 @@ class BrokerPolicyTest {
     }
 
     @Test
+    void grantOrderDoesNotChangeThePolicy() {
+        var expected = BrokerPolicy.load(topics, Map.of());
+        topics.setProperty("timeline.events", "604800000 timeline-service read-service,game-service observed");
+        topics.setProperty("game.events.dlq", "2592000000 read-service,timeline-service -");
+        assertThat(BrokerPolicy.load(topics, Map.of())).isEqualTo(expected);
+    }
+
+    @Test
     void rejectsDeadLettersWithoutASource() {
         topics.setProperty("unknown.dlq", "1 read-service -");
         assertThatIllegalArgumentException().isThrownBy(() -> BrokerPolicy.load(topics, Map.of()));

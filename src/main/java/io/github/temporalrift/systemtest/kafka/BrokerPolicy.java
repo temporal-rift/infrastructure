@@ -63,7 +63,7 @@ record BrokerPolicy(Map<String, String> retention, Set<AclBinding> grants) {
             Set<AclBinding> grants, Properties topics, String name, String writers, String readers) {
         if (!name.endsWith(".dlq")) {
             var target = topics.getProperty(name + ".dlq", "").strip().split("\\s+");
-            if (target.length != 3 || !readers.equals(target[1])) {
+            if (target.length != 3 || !Set.of(readers.split(",", -1)).equals(Set.of(target[1].split(",", -1)))) {
                 throw new IllegalArgumentException("Dead-letter writers must match source readers");
             }
             serviceGrant(grants, name, writers, WRITE);

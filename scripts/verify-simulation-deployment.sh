@@ -169,10 +169,12 @@ awk '
   {
     if (field[1] ~ /\.dlq$/) {
       if ($3 != "-") exit 1
-      writers[field[1]] = $2
+      count = split($2, services, ",")
+      for (i = 1; i <= count; i++) if (++writers[field[1], services[i]] > 1) exit 1
     } else {
       if ($2 !~ /^(-|game-service|timeline-service|read-service)$/) exit 1
-      readers[field[1] ".dlq"] = $3
+      count = split($3, services, ",")
+      for (i = 1; i <= count; i++) if (++readers[field[1] ".dlq", services[i]] > 1) exit 1
     }
   }
   $3 !~ /^(-|(game-service|timeline-service|read-service)(,(game-service|timeline-service|read-service))*)$/ {exit 1}
@@ -182,8 +184,8 @@ awk '
   }
   END {
     if (seen["game.events"] != 1 || seen["timeline.events"] != 1) exit 1
-    for (topic in writers) if (writers[topic] != readers[topic]) exit 1
-    for (topic in readers) if (!(topic in writers)) exit 1
+    for (grant in writers) if (!(grant in readers)) exit 1
+    for (grant in readers) if (!(grant in writers)) exit 1
   }
 ' "$policy" || fail "Invalid Kafka topic policy or observer access."
 

@@ -388,6 +388,7 @@ done
 
 sed -e 's/\r$//' -e '/^game.commands=/s/=[0-9]*/=9223372036854775807/' \
   -e '/^timeline.events=/s/game-service,read-service/read-service,game-service/' \
+  -e '/^game.events.dlq=/s/timeline-service,read-service/read-service,timeline-service/' \
   "$repo_root/kafka-topics.properties" > "$bad_policy"
 SIMULATION_KAFKA_POLICY="$bad_policy" run_validator "$valid_root"
 
