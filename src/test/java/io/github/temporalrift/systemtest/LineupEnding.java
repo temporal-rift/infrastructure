@@ -17,10 +17,12 @@ record LineupEnding(TemporalRiftScenario scenario, UUID gameId, List<Actor> play
                 var injector = new KafkaFaultInjector()) {
             playEra(2);
             var settlement = probe.awaitSettlement(gameId, 2);
-            injector.redeliver(settlement);
+            KafkaMetrics.awaitConsumption(injector.redeliver(settlement));
+            players.forEach(player -> verifyLedger(player, 2));
             playEra(3);
             // Repeat the same delivery after a later era has settled.
-            injector.redeliver(settlement);
+            KafkaMetrics.awaitConsumption(injector.redeliver(settlement));
+            players.forEach(player -> verifyLedger(player, 3));
         }
         playEra(4);
         playEra(FINAL_ERA);
