@@ -143,7 +143,15 @@ record LineupTrace(Lineup lineup, boolean contested) {
             var disputed = state.path("activeEvents").get(rival().seatIndex());
             plan.put("card", card("STALL", state, disputed, 0));
         }
+        if (round == 2 && targetsErasedDestination(seat)) {
+            var destination = state.path("activeEvents").get(rival().seatIndex());
+            plan.put("special", special("REWEAVE", destination, 0));
+        }
         return plan;
+    }
+
+    boolean targetsErasedDestination(Lineup.Seat seat) {
+        return contested && lineup == Lineup.EPW && seat.faction() == WEAVERS;
     }
 
     boolean reserves(Lineup.Seat seat) {

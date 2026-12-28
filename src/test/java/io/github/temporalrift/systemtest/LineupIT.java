@@ -173,6 +173,10 @@ class LineupIT {
                             && (!trace.reserves(seat) || ReservationCheck.ready(view, round)),
                     "opening in round " + round);
             trace.verifyOpening(state);
+            if (round > 1 && trace.targetsErasedDestination(seat)) {
+                // Both before and after the rejected move, X must remain the pending link.
+                verifyPendingLink(player, gameId, round, trace.eventIndex(seat));
+            }
             assertThat(state.path("myRoundPlan").hasNonNull("planId")).isFalse();
             var plan = trace.plan(seat, round, state);
             if (trace.reserves(seat) && round == 2) {
