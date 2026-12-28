@@ -20,9 +20,11 @@ import tools.jackson.databind.ObjectMapper;
 class LineupIT {
     private static final String CONTROL = "/internal/simulation/v1/";
     private static final List<Integer> PORTS = List.of(18082, 18081, 18080);
+    private static final ObjectMapper JSON = new ObjectMapper();
     private final JsonHttpClient control = new JsonHttpClient();
     private final TemporalRiftScenario scenario = new TemporalRiftScenario();
     private final LineupTrace trace = LineupTrace.requested();
+    private ReservationCheck reservation;
     private final Lineup lineup = trace.lineup();
     private final Map<UUID, String> commitmentEvents = new LinkedHashMap<>();
 
@@ -53,6 +55,10 @@ class LineupIT {
             var player = players.get(seat.seatIndex());
             verifySettlement(player, seat, gameId, result);
         }
+        if (trace.thresholdCampaign()) {
+            verifySuccessors(players, gameId);
+            result.append("Rally 40 → 50 with PUSH I · both Weaver successors available ");
+        }
         if (lineup == Lineup.EPR) {
             var ending = new LineupEnding(scenario, gameId, players, trace.contested());
             result.append(ending.verify());
@@ -61,6 +67,38 @@ class LineupIT {
                 Path.of("target", "lineups", lineup.name(), "result.md"),
                 "%s %s · expected/actual marks by seat %s · privacy checked at every seat · manifest `%s`%n%n"
                         .formatted(lineup, trace.mode(), result, System.getProperty("manifestDigest")));
+    }
+
+    private void verifySuccessors(List<Actor> players, UUID gameId) {
+        var weaver = lineup.seats().stream()
+                .filter(seat -> seat.faction() == Lineup.Faction.WEAVERS)
+                .findFirst()
+                .orElseThrow();
+        for (var player : players) {
+            var view = scenario.awaitPlayerStateBody(
+                    player,
+                    gameId,
+                    state -> state.path("weaverConnection").path("eraNumber").asInt() == 2
+                            && state.path("activeEvents").size() == players.size(),
+                    "public second-era Weaver options");
+            var connection = view.path("weaverConnection");
+            assertThat(connection.path("playerId").asText())
+                    .isEqualTo(weaver.playerId().toString());
+            assertThat(connection.path("activeLinks").path(0).path("eventId").asText())
+                    .isEqualTo(commitmentEvents.get(weaver.playerId()));
+            var themes = connection.path("successorThemes").values();
+            assertThat(themes).hasSize(2).doesNotHaveDuplicates();
+            var matches = view.path("activeEvents").values().stream()
+                    .filter(event -> themes.contains(event.required("theme")))
+                    .toList();
+            assertThat(matches)
+                    .extracting(event -> event.required("theme"))
+                    .containsExactlyInAnyOrderElementsOf(themes);
+            assertThat(connection.path("openingMatchingEventIds").values())
+                    .containsExactlyInAnyOrderElementsOf(matches.stream()
+                            .map(event -> event.required("eventId"))
+                            .toList());
+        }
     }
 
     private void selectHand(Lineup.Seat seat, Actor player, UUID gameId, JsonNode offer) {
@@ -126,11 +164,16 @@ class LineupIT {
                                     .get(0)
                                     .path("outcomes")
                                     .path(0)
-                                    .hasNonNull("openingWeight"),
+                                    .hasNonNull("openingWeight")
+                            && (!trace.reserves(seat) || ReservationCheck.ready(view, round)),
                     "opening in round " + round);
             trace.verifyOpening(state);
             assertThat(state.path("myRoundPlan").hasNonNull("planId")).isFalse();
             var plan = trace.plan(seat, round, state);
+            if (trace.reserves(seat) && round == 2) {
+                reservation = ReservationCheck.capture(state, player.playerId(), trace.contested());
+                plan.put("special", reservation.special());
+            }
             if (round == 1) {
                 commitmentEvents.put(
                         seat.playerId(),
@@ -200,6 +243,9 @@ class LineupIT {
                 }
             }
             checkVisibility(view);
+            if (reservation != null) {
+                reservation.verifyPrivacy(player, view);
+            }
         }
     }
 
@@ -209,8 +255,7 @@ class LineupIT {
                 for (var field : submitted.entrySet()) {
                     boolean matches = receipt.path(slot)
                             .path(field.getKey().toString())
-                            .asText()
-                            .equals(field.getValue());
+                            .equals(JSON.valueToTree(field.getValue()));
                     assertThat(matches)
                             .as("owner recovers submitted %s field %s", slot, field.getKey())
                             .isTrue();
@@ -250,6 +295,12 @@ class LineupIT {
                         && !state.path("myObjectiveEvaluations").isEmpty(),
                 "first settlement at seat " + seat.seatIndex());
         checkVisibility(view);
+        if (reservation != null) {
+            reservation.verifyPrivacy(player, view);
+            if (trace.reserves(seat)) {
+                reservation.verifyOpening(scenario, player, gameId, result);
+            }
+        }
         var evaluations = view.path("myObjectiveEvaluations");
         assertThat(evaluations.size()).isOne();
         var evaluation = evaluations.get(0);
@@ -284,11 +335,10 @@ class LineupIT {
     }
 
     private void configure(Actor operator, Actor participant) throws IOException {
-        var json = new ObjectMapper();
         var root = Path.of("target", "lineups", lineup.name());
-        var manifest = json.readTree(Files.readString(root.resolve("manifest.json")));
+        var manifest = JSON.readTree(Files.readString(root.resolve("manifest.json")));
         assertThat(manifest.path("experiment").asText()).isEqualTo(lineup.name() + "-" + trace.mode());
-        var rules = json.readTree(Files.readString(root.resolve("effective-rules.json")));
+        var rules = JSON.readTree(Files.readString(root.resolve("effective-rules.json")));
         var context = Map.of(
                 "schemaVersion",
                 1,

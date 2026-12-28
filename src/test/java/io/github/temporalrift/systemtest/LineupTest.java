@@ -21,6 +21,7 @@ class LineupTest {
                 assertThat(seats)
                         .filteredOn(seat -> !trace.reweaves(seat))
                         .anyMatch(seat -> trace.objectiveRound(seat) == 1
+                                && !trace.reserves(seat)
                                 && !trace.neededCards(seat).contains("STALL"));
             }
         }
