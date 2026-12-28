@@ -22,7 +22,7 @@ record ReservationCheck(UUID owner, String catalogId, List<String> titles, Strin
         var preview = state.path("myForesightPreview");
         assertThat(preview.path("nextEraNumber").asInt()).isEqualTo(2);
         var draws = List.copyOf(preview.path("revealedEvents").values());
-        assertThat(draws.size()).isEqualTo(state.path("activeEvents").size());
+        assertThat(draws).hasSize(state.path("activeEvents").size());
         var titles =
                 draws.stream().map(event -> event.required("title").asText()).toList();
         return new ReservationCheck(
