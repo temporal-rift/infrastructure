@@ -89,7 +89,18 @@ record LineupTrace(Lineup lineup, boolean contested) {
                     plan.put("card", swing);
                 }
                 case WEAVERS -> plan.put("special", special("THREAD", event, 0));
-                case ACTIVISTS -> plan.put("card", card("PUSH", state, event, 0));
+                case ACTIVISTS -> {
+                    var push = card("PUSH", state, event, 0);
+                    if (thresholdCampaign()) {
+                        assertThat(state.path("myHand").values())
+                                .filteredOn(c -> push.get("cardInstanceId")
+                                        .equals(c.path("cardInstanceId").asText()))
+                                .singleElement()
+                                .satisfies(c ->
+                                        assertThat(c.path("grade").asText()).isEqualTo("I"));
+                    }
+                    plan.put("card", push);
+                }
                 case ERASERS -> plan.put("special", special("ANNIHILATE", event, 0));
             }
         }
@@ -112,15 +123,39 @@ record LineupTrace(Lineup lineup, boolean contested) {
         return seat.equals(lineup.seats().getLast()) ? 2 : 1;
     }
 
+    boolean thresholdCampaign() {
+        return lineup == Lineup.EWA && !contested;
+    }
+
     void verifyOpening(JsonNode state) {
         var events = state.path("activeEvents");
         assertThat(events.size()).isEqualTo(lineup.seats().size());
+        var expected = contested ? List.of(50, 30, 20) : List.of(50, 35, 15);
+        if (thresholdCampaign()) {
+            expected = List.of(40, 35, 25);
+            verifyCampaign(state);
+        }
         for (var event : events) {
             var weights = event.path("outcomes").values().stream()
                     .map(branch -> branch.path("openingWeight").asInt(-1))
                     .toList();
-            assertThat(weights).isEqualTo(contested ? List.of(50, 30, 20) : List.of(50, 35, 15));
+            assertThat(weights).isEqualTo(expected);
         }
+    }
+
+    private void verifyCampaign(JsonNode state) {
+        var activist = lineup.seats().getLast();
+        var event = state.path("activeEvents").get(eventIndex(activist));
+        var declarations = state.path("declarations");
+        assertThat(declarations.size()).isOne();
+        var rally = declarations.get(0);
+        assertThat(rally.path("playerId").asText())
+                .isEqualTo(activist.playerId().toString());
+        assertThat(rally.path("mode").asText()).isEqualTo("RALLY");
+        assertThat(rally.path("targetEventId")).isEqualTo(event.required("eventId"));
+        assertThat(rally.path("targetOutcomeId").asText()).isEqualTo(outcome(event, 0));
+        assertThat(rally.path("openingWeight").asInt()).isEqualTo(40);
+        assertThat(rally.path("qualifyingWeight").asInt()).isEqualTo(50);
     }
 
     static String outcome(JsonNode event, int index) {
