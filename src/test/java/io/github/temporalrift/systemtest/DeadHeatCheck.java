@@ -75,7 +75,7 @@ enum DeadHeatCheck {
                     "all events settled in era " + era);
             verifyHistory(history.era(era).orElseThrow(), id);
             if (era == FINAL_ERA) {
-                verifyEnding(scenario, player, gameId);
+                verifyEnding(scenario, player, gameId, players);
                 continue;
             }
             var next = scenario.awaitPlayerStateBody(
@@ -98,7 +98,7 @@ enum DeadHeatCheck {
         return id;
     }
 
-    private static void verifyEnding(TemporalRiftScenario scenario, Actor player, UUID gameId) {
+    private static void verifyEnding(TemporalRiftScenario scenario, Actor player, UUID gameId, List<Actor> players) {
         var state = scenario.awaitPlayerStateBody(
                 player,
                 gameId,
@@ -113,7 +113,11 @@ enum DeadHeatCheck {
                 .extracting(TemporalRiftScenario.EraMarks::eraNumber)
                 .containsExactly(1, 2, 3, 4, 5);
         for (var marks : history.eras()) {
-            assertThat(marks.marks()).hasSize(4).allSatisfy(mark -> {
+            assertThat(marks.marks())
+                    .extracting(TemporalRiftScenario.Mark::playerId)
+                    .containsExactlyInAnyOrderElementsOf(
+                            players.stream().map(Actor::playerId).toList());
+            assertThat(marks.marks()).allSatisfy(mark -> {
                 assertThat(mark.total()).isOne();
                 assertThat(mark.delta()).isEqualTo(marks.eraNumber() == 1 ? 1 : 0);
             });
